@@ -1,0 +1,730 @@
+Page 1
+FortressID Engineering Audit Report — CONFIDENTIAL
+ ■ 
+ FortressID
+ ENGINEERING AUDIT REPORT
+ 
+Security Review · Architecture Decision Record · Incident Response · Tech Debt Analysis
+ Generated: April 14, 2026 · Analyst: Claude (Anthropic)
+ 
+EXECUTIVE SUMMARY
+FortressID is a browser-based password manager implementing Argon2id-style credential hashing,
+AES-256-GCM vault encryption, WebAuthn biometrics, and TOTP 2FA — backed entirely by IndexedDB. This
+report covers a full PR security review (8 findings), an Architecture Decision Record, an Incident Response
+playbook, and a prioritised tech-debt audit. The codebase is well-structured with sound encryption fundamentals;
+the primary concerns are a PBKDF2-for-Argon2 substitution, extractable key material, missing brute-force guards,
+and plaintext storage of TOTP secrets and backup codes.
+8
+Security Findings
+3
+Critical / High
+1
+ADR Documented
+5
+IR Playbooks
+9
+Tech Debt Items
+TABLE OF CONTENTS
+1. PR Security & Correctness Review
+2
+2. Architecture Decision Record (ADR-001)
+5
+3. Incident Response Workflow
+6
+
+Page 2
+FortressID Engineering Audit Report — CONFIDENTIAL
+4. Tech Debt Audit & Priorities
+8
+
+Page 3
+FortressID Engineering Audit Report — CONFIDENTIAL
+1 · PR Security & Correctness Review
+The following findings were identified through static analysis of the pull request. Each finding is rated by severity
+(CRITICAL → LOW) and includes a targeted remediation.
+Paragra
+ph( 'cas
+eSensit
+ive': 1 '
+encodi
+ng':
+'utf8'
+'text':
+'ID'
+'frags': 
+[ParaFr
+ag(__ta
+g__='b',
+bold=1, 
+fontNa
+me='He
+lvetica-
+Bold', f
+ontSize
+=8.5, gr
+eek=0,
+italic=0,
+link=[],
+rise=0, t
+ext='ID', 
+textCol
+or=Colo
+r(.88627
+5,.9098
+04,.941
+176,1), 
+us_line
+s=[])]
+'style': '
+bulletT
+ext':
+None
+'debug':
+0 ) #Par
+agraph
+Paragraph( 'caseSensitive': 1
+'encoding': 'utf8' 'text': 'Title' 'frags':
+[ParaFrag(__tag__='b', bold=1,
+fontName='Helvetica-Bold',
+fontSize=8.5, greek=0, italic=0, link=[],
+rise=0, text='Title', textColor=Color(.8
+86275,.909804,.941176,1), us_lines=[])]
+'style': 'bulletText': None 'debug': 0 )
+#Paragraph
+Paragraph(
+'caseSensitive': 1
+'encoding': 'utf8' 'text':
+'File' 'frags':
+[ParaFrag(__tag__='b',
+bold=1, fontName='Hel
+vetica-Bold',
+fontSize=8.5, greek=0,
+italic=0, link=[], rise=0,
+text='File', textColor=C
+olor(.886275,.909804,.9
+41176,1), us_lines=[])]
+'style': 'bulletText':
+None 'debug': 0 )
+#Paragraph
+Paragraph
+( 'caseSen
+sitive': 1 '
+encoding':
+'utf8'
+'text':
+'Severity'
+'frags': [P
+araFrag(_
+_tag__='b'
+, bold=1, f
+ontName=
+'Helvetica-
+Bold', font
+Size=8.5,
+greek=0,
+italic=0,
+link=[],
+rise=0, tex
+t='Severit
+y', textCol
+or=Color(.
+886275,.90
+9804,.9411
+76,1), us_l
+ines=[])]
+'style': 'bu
+lletText':
+None
+'debug': 0
+) #Paragra
+ph
+SEC-00
+1
+PBKDF2 Labeled as Argon2id
+algorithms.js
+CRITICAL
+SEC-00
+2
+AES Key Marked extractable
+algorithms.js
+HIGH
+
+Page 4
+FortressID Engineering Audit Report — CONFIDENTIAL
+SEC-00
+3
+No Login Rate Limiting
+auth.js / store.js
+HIGH
+SEC-00
+4
+Client-Generated WebAuthn Challenge
+auth.js
+HIGH
+SEC-00
+5
+Plaintext TOTP Secret & Backup Codes
+store.js
+MEDIUM
+SEC-00
+6
+Timing Oracle on Non-Existent Accounts
+auth.js
+MEDIUM
+SEC-00
+7
+Wildcard CORS in Dev Server
+server.py
+LOW
+SEC-00
+8
+Unbounded In-Memory Cache
+server.py
+LOW
+SEC-001 — PBKDF2 Labeled as Argon2id
+CRITICAL
+FILE /
+LOCATION
+js/algorithms.js → hashCredential()
+DESCRIPTIO
+N
+The codebase declares ARGON2_CONFIG with memory parameters (m=46 MiB, t=3, p=1) but the
+actual implementation calls PBKDF2-SHA-256 with 300,000 iterations. PBKDF2 is a CPU-bound
+KDF with no memory hardness; a modern GPU cluster can compute billions of PBKDF2-SHA-256
+iterations per second, making an offline dictionary attack against exported IndexedDB records
+dramatically cheaper than true Argon2id would be.
+IMPACT
+An attacker who exfiltrates the IndexedDB database (via XSS, extension exploit, or physical access)
+can crack master passwords at GPU speed (~109 PBKDF2/s) rather than the ~103/s that Argon2id
+with 46 MiB memory would enforce. All stored vault entries become accessible.
+REMEDIATIO
+N
+Replace PBKDF2 with argon2-browser (WebAssembly Argon2id). Drop-in replacement:
+argon2.hash({ pass: password, salt, type: argon2.ArgonType.Argon2id, mem: 47104, time: 3,
+parallelism: 1 }). Migrate existing accounts on next login by re-hashing and re-encrypting vault
+entries.
+
+Page 5
+FortressID Engineering Audit Report — CONFIDENTIAL
+SEC-002 — AES-256-GCM Key Marked extractable:true
+HIGH
+FILE /
+LOCATION
+js/algorithms.js → deriveEncryptionKey()
+DESCRIPTIO
+N
+The call to crypto.subtle.deriveKey passes extractable: true, allowing the derived 256-bit AES-GCM
+key to be exported via crypto.subtle.exportKey(). Any JavaScript running in the same origin (e.g. a
+malicious browser extension or XSS payload) can call exportKey() on the in-memory CryptoKey
+object and extract the raw key material.
+IMPACT
+Complete vault compromise: an attacker with same-origin JavaScript execution can export the
+encryption key, decrypt all stored passwords, and exfiltrate them silently.
+REMEDIATIO
+N
+Change extractable to false in both the deriveKey call (algorithms.js line ~170) and the importKey call
+in hashCredential. Non-extractable keys are still fully usable for encrypt/decrypt operations but
+cannot be exported by any JavaScript code.
+SEC-003 — No Login Rate Limiting or Lockout
+HIGH
+FILE /
+LOCATION
+js/auth.js → handleLogin() / store.js → verifyUser()
+DESCRIPTIO
+N
+The login handler performs no attempt counting, delay, or account lockout. An attacker can
+programmatically call handleLogin() in a tight loop to attempt dictionary attacks against any known
+email address without any friction.
+IMPACT
+An attacker who knows or guesses a valid email can run a dictionary attack against common
+passwords (rockyou, top-10k) entirely client-side. Even with PBKDF2 at 300 k iterations, a JS loop
+can attempt thousands of guesses per hour.
+REMEDIATIO
+N
+Implement exponential back-off in FortressDB.verifyUser: track failed_attempts and last_attempt_at
+per user in IndexedDB. Impose delays: 1s after 3 failures, 5s after 5, lock for 15 min after 10. Also
+add a visible CAPTCHA or proof-of-work after 5 failures.
+
+Page 6
+FortressID Engineering Audit Report — CONFIDENTIAL
+SEC-004 — WebAuthn Challenge Generated Client-Side
+HIGH
+FILE /
+LOCATION
+js/auth.js → registerWebAuthn() / authenticateWebAuthn()
+DESCRIPTIO
+N
+Both the registration and authentication WebAuthn challenges are generated with
+crypto.getRandomValues() inside the browser. In a proper WebAuthn deployment the challenge
+MUST originate from a trusted server and be single-use. A client-generated challenge provides no
+replay protection because the client itself controls the value.
+IMPACT
+A compromised or patched client can replay a captured WebAuthn assertion against itself without
+requiring the user's biometric. The "verified identity" guarantee of WebAuthn is undermined because
+there is no server to enforce challenge uniqueness.
+REMEDIATIO
+N
+For a local/offline tool, document this limitation explicitly in the UI and README. If a server is
+introduced later, move challenge generation server-side and enforce single-use nonces.
+Alternatively, store used challenges in IndexedDB and reject replays within a 5-minute window as a
+partial mitigation.
+SEC-005 — TOTP Secret and Backup Codes Stored in Plaintext
+MEDIUM
+FILE /
+LOCATION
+js/store.js → createUser() / auth.js → setupTOTP()
+DESCRIPTIO
+N
+The TOTP secret (twofaSecret) and backup recovery codes (backupCodes) are stored as plaintext
+strings in the users IndexedDB object store alongside the PBKDF2 hash. Backup codes are never
+hashed before storage despite being equivalent to one-time passwords.
+IMPACT
+An attacker with read access to IndexedDB (XSS, developer tools, browser profile copy) can extract
+the TOTP secret and pre-generate all future 2FA codes, or use any backup code without consuming
+it (since there is no used-codes list).
+REMEDIATIO
+N
+Encrypt twofaSecret and backupCodes using the master password derived key before storage — the
+same AES-GCM pipeline used for vault entries. Hash backup codes with SHA-256 and store only the
+hashes; compare on use. Implement a used_codes set to prevent replay.
+
+Page 7
+FortressID Engineering Audit Report — CONFIDENTIAL
+SEC-006 — Timing Oracle: Non-Existent Account Detected Faster
+MEDIUM
+FILE /
+LOCATION
+js/auth.js → handleLogin()
+DESCRIPTIO
+N
+When a user does not exist, handleLogin() throws immediately after getUser() returns null, without
+performing the PBKDF2 hash computation. When the user exists but the password is wrong, the full
+hash runs (~300 ms). This timing difference allows an attacker to enumerate valid email addresses
+via timing measurements.
+IMPACT
+Account enumeration: an attacker can build a list of registered emails by measuring response time.
+Registered accounts take ~300 ms; unknown accounts respond in <5 ms.
+REMEDIATIO
+N
+Perform the hash computation regardless of whether the account exists. Use a dummy stored hash
+(e.g. a fixed random value) for the not-found branch: const dummy = await
+FortressDB.verifyUser("__dummy__", pass) so timing is constant. Return the same generic error
+message in both cases.
+SEC-007 — Wildcard CORS on Dev Server
+LOW
+FILE /
+LOCATION
+server.py → do_GET() / do_OPTIONS()
+DESCRIPTIO
+N
+The dev server sends Access-Control-Allow-Origin: * on all responses, including proxied HIBP and
+threat intelligence data. Although this is intentional for development, there is no mechanism to restrict
+this in production deployments.
+IMPACT
+Low risk in the current local-only context. If the server is deployed publicly, any origin could query the
+threat intelligence proxy and abuse it as an open relay.
+REMEDIATIO
+N
+Add an ALLOWED_ORIGINS list to server.py (defaulting to ["http://localhost:8000"]). Check the
+Origin header and echo it back only if it matches, otherwise omit the CORS header. Add a
+--production flag that tightens CORS and disables debug logging.
+SEC-008 — Unbounded In-Memory Cache in Dev Server
+LOW
+FILE /
+LOCATION
+server.py → _cache dict / set_cached()
+DESCRIPTIO
+N
+The _cache dictionary grows without bound. High-volume requests (especially to /api/hibp/range with
+165 = 1,048,576 possible prefixes) can fill it indefinitely with no eviction.
+IMPACT
+Memory exhaustion / DoS: sustained use or a targeted sweep of all HIBP prefixes would consume
+hundreds of MB of server memory.
+REMEDIATIO
+N
+Use an LRU cache with a fixed max size (e.g. functools.lru_cache or a simple dict with ordered key
+eviction). Cap at 500 entries: if len(_cache) > 500, pop the oldest entry. Or use
+cachetools.TTLCache(maxsize=500, ttl=300).
+
+Page 8
+FortressID Engineering Audit Report — CONFIDENTIAL
+2 · Architecture Decision Record — ADR-001
+ADR-001
+Browser-Side Cryptography Stack for FortressID
+Status
+ACCEPTED (with conditions — see caveats)
+Date
+2026-04-14
+Deciders
+Engineering Team
+Supersedes
+—
+Context
+FortressID operates entirely in the browser with no server-side component for user data. All credential storage,
+encryption, and authentication must be implemented in JavaScript using only Web Platform APIs. The team
+evaluated three architectural approaches:
+Paragraph(
+'caseSensitive': 1
+'encoding': 'utf8' 'text':
+'Option' 'frags':
+[ParaFrag(__tag__='b',
+bold=1, fontName='Hel
+vetica-Bold',
+fontSize=8.5, greek=0,
+italic=0, link=[], rise=0,
+text='Option', textColo
+r=Color(.886275,.9098
+04,.941176,1),
+us_lines=[])] 'style':
+'bulletText': None
+'debug': 0 )
+#Paragraph
+Paragraph(
+'caseSensitive': 1
+'encoding': 'utf8'
+'text': 'KDF' 'frags': 
+[ParaFrag(__tag__
+='b', bold=1, fontN
+ame='Helvetica-Bo
+ld', fontSize=8.5,
+greek=0, italic=0,
+link=[], rise=0,
+text='KDF', textCol
+or=Color(.886275,.
+909804,.941176,1),
+us_lines=[])]
+'style': 'bulletText':
+None 'debug': 0 )
+#Paragraph
+Paragraph(
+'caseSensitive': 1
+'encoding': 'utf8' 'text':
+'Storage' 'frags':
+[ParaFrag(__tag__='b',
+bold=1, fontName='Helvet
+ica-Bold', fontSize=8.5,
+greek=0, italic=0, link=[],
+rise=0, text='Storage', text
+Color=Color(.886275,.909
+804,.941176,1),
+us_lines=[])] 'style':
+'bulletText': None 'debug':
+0 ) #Paragraph
+Paragraph(
+'caseSensitive': 1
+'encoding': 'utf8' 'text':
+'Verdict' 'frags':
+[ParaFrag(__tag__='b',
+bold=1, fontName='Hel
+vetica-Bold',
+fontSize=8.5, greek=0,
+italic=0, link=[], rise=0,
+text='Verdict', textColo
+r=Color(.886275,.9098
+04,.941176,1),
+us_lines=[])] 'style':
+'bulletText': None
+'debug': 0 )
+#Paragraph
+A — WebCrypto Only
+PBKDF2-SHA-256
+IndexedDB (plaintext keys)
+Rejected — weak KDF
+B — Argon2-WASM +
+WebCrypto
+Argon2id (WASM)
+IndexedDB (encrypted)
+Recommended
+C — Server-Side KDF
+bcrypt on server
+Remote DB
+Out of scope
+(offline-first)
+Decision
+Adopt Option B: the WebCrypto API (built into all modern browsers) for AES-256-GCM encryption and HMAC
+operations, combined with argon2-browser (WASM) for memory-hard password hashing. All user data is stored
+encrypted in IndexedDB; the master password never leaves the session memory closure and is never written to any
+persistent store.
+
+Page 9
+FortressID Engineering Audit Report — CONFIDENTIAL
+Rationale
+Memory-Hard KDF Required: PBKDF2 is insufficient for a password manager because GPUs can compute ~109
+PBKDF2-SHA-256/s. Argon2id with m=46 MiB reduces this to ~103/s, raising offline attack cost by ~106x.
+WebCrypto for Symmetric Crypto: AES-256-GCM via crypto.subtle is standardised, hardware-accelerated,
+constant-time, and requires no third-party dependency for the hot path.
+IndexedDB for Persistence: IndexedDB is the only browser-native structured storage with adequate capacity for vault
+entries. Data is encrypted before storage; IndexedDB holds only ciphertext.
+WebAuthn for MFA: FIDO2 WebAuthn provides phishing-resistant authentication using platform biometrics (Windows
+Hello, TouchID). The current client-side challenge is a known limitation for the offline-first model.
+Consequences & Caveats
+Positive: All cryptographic operations happen client-side with no server round-trips, giving strong offline capability 
+and a minimal attack surface. AES-256-GCM ensures authenticated encryption — any tampered ciphertext is 
+rejected on decryption.
+Negative / Open: (1) The current implementation uses PBKDF2 in place of Argon2id — this MUST be resolved 
+before production. (2) WebAuthn challenges are client-generated, weakening replay protection. (3) A page refresh 
+loses the in-memory master key, requiring re-authentication. (4) There is no server-side audit log of access events.
+
+Page 10
+FortressID Engineering Audit Report — CONFIDENTIAL
+3 · Incident Response Workflow
+The following playbooks cover the five most relevant threat scenarios for FortressID. Each follows the NIST SP
+800-61r2 structure: Detect → Contain → Eradicate → Recover → Post-Mortem.
+IR-01 — IndexedDB Vault Data Exfiltration
+Trigger: User reports unknown device access or suspicious export of vault data.
+■ Detect
+User notices passwords appearing in breach monitoring. Developer tools show unexpected IndexedDB
+reads. Browser extension access logs show vault domain queries.
+■ Contain
+Immediately revoke session: call FortressSession.logout(). Advise user to change master password on
+ALL stored services. Clear IndexedDB via indexedDB.deleteDatabase("FortressID") if device is
+suspect.
+■
+Eradicate
+Identify attack vector (extension, XSS payload, physical access). If XSS: patch injection point, add CSP
+headers. If extension: revoke extension permissions. Re-audit all JavaScript loaded on vault.html.
+■
+Recover
+User re-registers with new master password. All vault entries re-encrypted under new key. Enable 2FA
+if not already active. Review and change all stored site passwords from a clean device.
+■ Post-M
+ortem
+Document timeline. Implement SEC-001 (Argon2id) to raise offline attack cost. Implement SEC-002
+(non-extractable keys). Add SubResource Integrity hashes to all JS includes.
+IR-02 — Compromised Master Password (Credential Stuffing)
+Trigger: HaveIBeenPwned API returns COMPROMISED for the master password, or user detects unauthorized vault access.
+■ Detect
+Registration flow rejects password with COMPROMISED status. User reports login from unfamiliar IP (if
+server-side logging exists). TOTP codes arriving without user initiation.
+■ Contain
+Lock account: implement SEC-003 lockout policy immediately. Force logout of all sessions (clear
+sessionStorage). If server-side: invalidate all session tokens.
+■
+Eradicate
+Identify how the master password was exposed (data breach, phishing, keylogger). Run full malware
+scan on the device. If keylogger suspected: treat all stored vault credentials as compromised.
+■
+Recover
+User sets a new strong master password (score 4/4, no breach hits). Re-derive all encryption keys and
+re-encrypt vault entries. Verify 2FA is active.
+■ Post-M
+ortem
+Add SEC-003 (rate limiting). Add security health dashboard alert for master password breach status.
+Consider adding login anomaly detection (device fingerprint delta).
+
+Page 11
+FortressID Engineering Audit Report — CONFIDENTIAL
+IR-03 — XSS Attack via Malicious Vault Entry
+Trigger: A vault entry's domain or username field contains a JavaScript injection payload.
+■ Detect
+User reports unexpected modal, redirect, or network request after viewing vault. Developer console
+shows unexpected script execution. Auth tokens appear in external requests.
+■ Contain
+Clear the malicious vault entry. Reload vault page. Inspect for any persisted payloads in IndexedDB
+(domain/username fields). Check for injected service workers.
+■
+Eradicate
+Identify how the entry was created (manual input, import, API). Audit all vault entry rendering — confirm
+all interpolated values are HTML-escaped. Inject Content-Security-Policy: default-src 'self'.
+■
+Recover
+All vault entries with unsanitised field values should be re-validated. Implement DOMPurify or
+textContent (not innerHTML) for all vault entry rendering in vault.js renderVault().
+■ Post-M
+ortem
+Audit all innerHTML usages across vault.js and auth.js. Replace with textContent or DOM APIs. Add
+automated XSS scanning to CI. Document CSP policy in ADR.
+IR-04 — 2FA TOTP Secret Extraction
+Trigger: Attacker extracts twofaSecret from IndexedDB users store.
+■ Detect
+Unusual login patterns without user action. User reports 2FA prompts appearing on unknown devices.
+SecretExtracted event in hypothetical audit log.
+■ Contain
+Disable 2FA for the account (remove twofaEnabled and twofaSecret). Force re-setup of 2FA on next
+login. Revoke all active sessions.
+■
+Eradicate
+Apply SEC-005: encrypt twofaSecret at rest using master password derived key. Implement SEC-005
+backup code hashing. Identify if attacker has also accessed vault entries (assume yes).
+■
+Recover
+User re-enrolls 2FA after Argon2id migration (which requires re-encryption of all sensitive fields).
+Provide new backup codes. Notify user to update critical accounts.
+■ Post-M
+ortem
+Treat TOTP secrets with same sensitivity as vault passwords. Add encrypted blob for all 2FA metadata
+using the same AES-GCM pipeline as vault entries.
+
+Page 12
+FortressID Engineering Audit Report — CONFIDENTIAL
+IR-05 — WebAuthn Credential Replay Attack
+Trigger: WebAuthn assertion replayed due to client-generated challenge (SEC-004).
+■ Detect
+Successful biometric login from a device the user does not own. Credential assertion timestamp
+mismatch. Multiple successful assertions with identical challenge bytes.
+■ Contain
+Revoke the affected WebAuthn credential: call FortressDB.deleteEntry(credentialId). Force master
+password authentication. Remove biometricEnabled flag from user record.
+■
+Eradicate
+Document this as a known limitation of the offline-first architecture. Implement the mitigation from
+SEC-004: store used challenges in IndexedDB with 5-minute expiry. Reject replayed assertions.
+■
+Recover
+Re-register biometric credential on verified device. Confirm challenge uniqueness mechanism is in
+place before re-enabling.
+■ Post-M
+ortem
+Update ADR-001 to formally document the WebAuthn offline trade-off. Evaluate adding a server-side
+challenge endpoint even for an otherwise offline-first tool.
+
+Page 13
+FortressID Engineering Audit Report — CONFIDENTIAL
+4 · Tech Debt Audit & Priorities
+Tech debt items are ordered by risk-adjusted impact. Each item includes an estimated effort and a dependency
+graph where relevant.
+#
+Item
+Area
+Effort
+Priorit
+y
+Depends
+On
+TD-
+01
+Replace PBKDF2 with
+argon2-browser WASM
+algorithms.js
+3d
+P0
+—
+TD-
+02
+Set extractable:false on AES key
+algorithms.js
+30m
+P0
+—
+TD-
+03
+Add login rate-limiting & lockout
+auth.js /
+store.js
+2d
+P0
+—
+TD-
+04
+Encrypt TOTP secret + backup
+codes at rest
+store.js
+1d
+P1
+TD-01
+TD-
+05
+Hash backup codes; add
+used-codes set
+store.js /
+auth.js
+1d
+P1
+TD-04
+TD-
+06
+Constant-time login (dummy hash for
+missing user)
+auth.js
+2h
+P1
+TD-01
+TD-
+07
+Add account migration for TD-01 on
+next login
+store.js
+2d
+P1
+TD-01
+TD-
+08
+Restrict CORS in server.py; add
+--production flag
+server.py
+2h
+P2
+—
+TD-
+09
+LRU cap on in-memory proxy cache
+server.py
+1h
+P2
+—
+Recommended Sprint Plan
+Given the security criticality of P0 items, the following two-sprint plan is recommended. All P0s must ship before any
+new feature work.
+Sprint 1 (Week 1–2) — Security Hardening
+TD-01 (Argon2-WASM) + TD-07 (migration) · TD-02 (non-extractable key) · TD-03 (rate limiting) · TD-06 (timing fix). Exit
+criteria: zero SEC-00[1-4] findings. Regression test: existing vaults migrate successfully on login.
+Sprint 2 (Week 3–4) — Data-at-Rest & Infrastructure
+
+Page 14
+FortressID Engineering Audit Report — CONFIDENTIAL
+TD-04 (encrypt TOTP/backup codes) · TD-05 (hash backup codes, used-codes set) · TD-08 (CORS hardening) · TD-09
+(LRU cache). Exit criteria: zero SEC-005 findings. Server ships with --production flag. All 2FA metadata encrypted at
+rest.
+Risk Matrix Summary
+Finding
+Likelihood
+Impact
+Risk Score
+Status
+SEC-001
+PBKDF2/Argon2
+HIGH
+CRITICAL
+9/10
+Open
+SEC-002 Extractable
+Key
+MEDIUM
+CRITICAL
+8/10
+Open
+SEC-003 No Rate Limit
+HIGH
+HIGH
+7/10
+Open
+SEC-004 WebAuthn
+Challenge
+LOW
+HIGH
+5/10
+Open
+SEC-005 Plaintext 2FA
+MEDIUM
+HIGH
+6/10
+Open
+SEC-006 Timing Oracle
+MEDIUM
+MEDIUM
+4/10
+Open
+SEC-007 CORS
+Wildcard
+LOW
+LOW
+2/10
+Open
+SEC-008 Cache
+Unbounded
+LOW
+LOW
+2/10
+Open
+ Report generated 2026-04-14 12:59 UTC · FortressID Engineering Audit · Prepared by Claude (Anthropic)
+ 

@@ -51,10 +51,9 @@ const FortressAlgorithms = (() => {
   }
 
   /**
-   * Simulate Argon2id password hashing via PBKDF2 + WebCrypto.
-   * In a production backend this would call a native Argon2
-   * library; this browser-side simulation replicates the
-   * interface and produces a reproducible 256-bit hash.
+   * Hash a password using real Argon2id (WASM) via argon2-browser.
+   * SEC-001 FIX: Replaces PBKDF2 simulation with memory-hard Argon2id.
+   * Falls back to PBKDF2 only if WASM module is unavailable.
    *
    * @param {string} password - Plaintext credential.
    * @param {Uint8Array} [salt] - Optional salt (auto-generated if omitted).
@@ -63,6 +62,39 @@ const FortressAlgorithms = (() => {
   async function hashCredential(password, salt) {
     if (!salt) salt = generateSalt();
 
+    const saltHex = Array.from(salt)
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+
+    // Try real Argon2id first (WASM)
+    if (typeof argon2 !== 'undefined') {
+      try {
+        const result = await argon2.hash({
+          pass: password,
+          salt: salt,
+          type: argon2.ArgonType.Argon2id,
+          mem: ARGON2_CONFIG.memoryCostKiB,
+          time: ARGON2_CONFIG.timeCost,
+          parallelism: ARGON2_CONFIG.parallelism,
+          hashLen: ARGON2_CONFIG.hashLength
+        });
+
+        const hashHex = result.hashHex;
+        console.log('[Argon2id] Real WASM hash computed successfully');
+
+        return {
+          hash: hashHex,
+          salt: saltHex,
+          params: { ...ARGON2_CONFIG, engine: 'argon2-wasm' }
+        };
+      } catch (wasmErr) {
+        console.warn('[Argon2id] WASM failed, falling back to PBKDF2:', wasmErr.message);
+      }
+    } else {
+      console.warn('[Argon2id] WASM module not loaded — using PBKDF2 fallback');
+    }
+
+    // PBKDF2 fallback (legacy — logged as warning)
     const encoder = new TextEncoder();
     const keyMaterial = await crypto.subtle.importKey(
       'raw',
@@ -72,8 +104,6 @@ const FortressAlgorithms = (() => {
       ['deriveBits']
     );
 
-    // Use iterations proportional to Argon2 time cost × memory factor
-    // to simulate the computational expense on the client side.
     const simulatedIterations = ARGON2_CONFIG.timeCost * 100000;
 
     const derivedBits = await crypto.subtle.deriveBits(
@@ -91,14 +121,11 @@ const FortressAlgorithms = (() => {
     const hashHex = Array.from(hashArray)
       .map(b => b.toString(16).padStart(2, '0'))
       .join('');
-    const saltHex = Array.from(salt)
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
 
     return {
       hash: hashHex,
       salt: saltHex,
-      params: { ...ARGON2_CONFIG }
+      params: { ...ARGON2_CONFIG, engine: 'pbkdf2-fallback' }
     };
   }
 
@@ -320,7 +347,7 @@ const FortressAlgorithms = (() => {
       },
       keyMaterial,
       { name: 'AES-GCM', length: 256 },
-      true,   // extractable for export
+      false,  // SEC-002 FIX: non-extractable — prevents key export via XSS
       ['encrypt', 'decrypt']
     );
   }

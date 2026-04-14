@@ -22,6 +22,10 @@ import re
 
 PORT = 8000
 
+# SEC-007 FIX: Restrict CORS to allowed origins (use --production for strict mode)
+ALLOWED_ORIGINS = ['http://localhost:8000', 'http://127.0.0.1:8000']
+PRODUCTION_MODE = '--production' in sys.argv
+
 # Static proxy routes (exact match)
 PROXY_ROUTES = {
     '/api/hibp/breaches': {
@@ -50,19 +54,29 @@ PROXY_ROUTES = {
 # Pattern routes (prefix match)
 HIBP_RANGE_PREFIX = '/api/hibp/range/'
 
-# Simple in-memory cache (TTL: 5 min for HIBP/NVD, 30 min for CISA)
-_cache = {}
+# SEC-008 FIX: LRU cache with max 500 entries (prevents memory exhaustion)
+from collections import OrderedDict
+import time as _time
+
+MAX_CACHE_SIZE = 500
+_cache = OrderedDict()
 
 def get_cached(key, ttl_seconds):
-    import time
     entry = _cache.get(key)
-    if entry and (time.time() - entry['ts']) < ttl_seconds:
+    if entry and (_time.time() - entry['ts']) < ttl_seconds:
+        _cache.move_to_end(key)  # Mark as recently used
         return entry['data']
+    if entry:
+        del _cache[key]  # Expired — evict
     return None
 
 def set_cached(key, data):
-    import time
-    _cache[key] = {'data': data, 'ts': time.time()}
+    if key in _cache:
+        _cache.move_to_end(key)
+    _cache[key] = {'data': data, 'ts': _time.time()}
+    # Evict oldest if over limit
+    while len(_cache) > MAX_CACHE_SIZE:
+        _cache.popitem(last=False)
 
 
 class FortressHandler(http.server.SimpleHTTPRequestHandler):
@@ -90,7 +104,7 @@ class FortressHandler(http.server.SimpleHTTPRequestHandler):
         if not re.match(r'^[0-9A-F]{5}$', prefix):
             self.send_response(400)
             self.send_header('Content-Type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._set_cors()
             self.end_headers()
             self.wfile.write(json.dumps({'error': 'Invalid prefix — must be 5 hex chars'}).encode())
             return
@@ -103,7 +117,7 @@ class FortressHandler(http.server.SimpleHTTPRequestHandler):
         if cached:
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain')
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._set_cors()
             self.send_header('X-Cache', 'HIT')
             self.end_headers()
             self.wfile.write(cached)
@@ -122,7 +136,7 @@ class FortressHandler(http.server.SimpleHTTPRequestHandler):
 
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain')
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._set_cors()
             self.send_header('X-Cache', 'MISS')
             self.end_headers()
             self.wfile.write(data)
@@ -132,7 +146,7 @@ class FortressHandler(http.server.SimpleHTTPRequestHandler):
         except Exception as e:
             self.send_response(502)
             self.send_header('Content-Type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._set_cors()
             self.end_headers()
             self.wfile.write(json.dumps({'error': str(e)}).encode())
             print(f'  [HIBP ERROR] /range/{prefix}: {e}')
@@ -150,7 +164,7 @@ class FortressHandler(http.server.SimpleHTTPRequestHandler):
         if cached:
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._set_cors()
             self.send_header('X-Cache', 'HIT')
             self.end_headers()
             self.wfile.write(cached)
@@ -171,7 +185,7 @@ class FortressHandler(http.server.SimpleHTTPRequestHandler):
 
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._set_cors()
             self.send_header('X-Cache', 'MISS')
             self.end_headers()
             self.wfile.write(data)
@@ -182,16 +196,27 @@ class FortressHandler(http.server.SimpleHTTPRequestHandler):
         except Exception as e:
             self.send_response(502)
             self.send_header('Content-Type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._set_cors()
             self.end_headers()
             error_json = json.dumps({'error': str(e), 'source': url})
             self.wfile.write(error_json.encode())
             print(f'  [PROXY ERROR] {path}: {e}')
 
+    def _set_cors(self):
+        """SEC-007 FIX: Set CORS header based on allowed origins."""
+        origin = self.headers.get('Origin', '')
+        if PRODUCTION_MODE:
+            if origin in ALLOWED_ORIGINS:
+                self.send_header('Access-Control-Allow-Origin', origin)
+            # else: omit header entirely — browser will block
+        else:
+            # Dev mode: allow all (but log a warning on non-local origins)
+            self.send_header('Access-Control-Allow-Origin', origin if origin else '*')
+
     def do_OPTIONS(self):
         # Handle CORS preflight
         self.send_response(204)
-        self.send_header('Access-Control-Allow-Origin', '*')
+        self._set_cors()
         self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, Add-Padding')
         self.end_headers()

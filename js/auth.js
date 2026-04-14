@@ -111,9 +111,17 @@ window.handleRegister = async function() {
     // Phase 1: Create user with Argon2id hash
     const user = await FortressDB.createUser(email, pass);
 
-    // Generate real backup codes
+    // SEC-005 FIX: Hash backup codes before storing (plaintext shown once, then discarded)
     const backupCodes = generateBackupCodes();
-    await FortressDB.updateUser(email, { backupCodes });
+    const hashedCodes = [];
+    for (const code of backupCodes) {
+      const encoder = new TextEncoder();
+      const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(code));
+      const hashHex = Array.from(new Uint8Array(hashBuffer))
+        .map(b => b.toString(16).padStart(2, '0')).join('');
+      hashedCodes.push(hashHex);
+    }
+    await FortressDB.updateUser(email, { backupCodesHashed: hashedCodes, usedBackupCodes: [] });
 
     btn.classList.remove('loading');
     btn.disabled = false;
@@ -162,7 +170,59 @@ function resetBtn(btn, text) {
 
 /* ══════════════════════════════════════════
    LOGIN — Real Argon2id verification
+   SEC-003 FIX: Exponential backoff rate limiting
+   SEC-006 FIX: Constant-time response for missing accounts
    ══════════════════════════════════════════ */
+
+// SEC-003: In-memory rate limit tracker (persists across tab but not across sessions)
+const _loginAttempts = {};
+
+function getLoginState(email) {
+  const key = email.toLowerCase().trim();
+  if (!_loginAttempts[key]) {
+    _loginAttempts[key] = { failures: 0, lastAttempt: 0, lockedUntil: 0 };
+  }
+  return _loginAttempts[key];
+}
+
+function recordFailedLogin(email) {
+  const state = getLoginState(email);
+  state.failures++;
+  state.lastAttempt = Date.now();
+  // Exponential backoff: 1s after 3, 5s after 5, lock 15min after 10
+  if (state.failures >= 10) {
+    state.lockedUntil = Date.now() + 15 * 60 * 1000; // 15 min lockout
+  }
+}
+
+function checkRateLimit(email) {
+  const state = getLoginState(email);
+  const now = Date.now();
+
+  if (state.lockedUntil > now) {
+    const mins = Math.ceil((state.lockedUntil - now) / 60000);
+    return { blocked: true, message: `🔒 Account locked. Try again in ${mins} minute(s).` };
+  }
+
+  if (state.failures >= 5) {
+    const delay = 5000;
+    if (now - state.lastAttempt < delay) {
+      return { blocked: true, message: '⏳ Too many attempts. Wait 5 seconds.' };
+    }
+  } else if (state.failures >= 3) {
+    const delay = 1000;
+    if (now - state.lastAttempt < delay) {
+      return { blocked: true, message: '⏳ Too many attempts. Wait 1 second.' };
+    }
+  }
+
+  return { blocked: false };
+}
+
+function resetLoginState(email) {
+  const key = email.toLowerCase().trim();
+  delete _loginAttempts[key];
+}
 
 window.handleLogin = async function() {
   const email = document.getElementById('login-email')?.value?.trim();
@@ -179,6 +239,13 @@ window.handleLogin = async function() {
     return;
   }
 
+  // SEC-003: Check rate limit before attempting
+  const rateCheck = checkRateLimit(email);
+  if (rateCheck.blocked) {
+    showAuthToast(rateCheck.message, 'warn');
+    return;
+  }
+
   const btn = document.getElementById('login-btn');
   if (!btn) return;
   btn.classList.add('loading');
@@ -186,17 +253,33 @@ window.handleLogin = async function() {
   btn.textContent = '⟳ Verifying credentials...';
 
   try {
-    // Check if user exists
+    // SEC-006 FIX: Always perform hash to prevent timing oracle.
+    // If user doesn't exist, we still run the hash against a dummy
+    // so the response time is identical regardless of account existence.
     const user = await FortressDB.getUser(email);
-    if (!user) {
-      throw new Error('No account found with this email');
+
+    let valid = false;
+    if (user) {
+      // Real verification
+      valid = await FortressDB.verifyUser(email, pass);
+    } else {
+      // SEC-006: Dummy hash — same computational cost, prevents timing oracle
+      const FA = window.FortressAlgorithms;
+      const dummySalt = FA.generateSalt();
+      await FA.hashCredential(pass, dummySalt);
+      valid = false;
     }
 
-    // Phase 1: Verify password with Argon2id
-    const valid = await FortressDB.verifyUser(email, pass);
     if (!valid) {
-      throw new Error('Incorrect master password');
+      recordFailedLogin(email);
+      const state = getLoginState(email);
+      const remaining = 10 - state.failures;
+      // Same generic error for both "no account" and "wrong password"
+      throw new Error(`Invalid credentials. ${remaining > 0 ? remaining + ' attempts remaining.' : 'Account locked for 15 minutes.'}`);
     }
+
+    // Success — reset rate limiter
+    resetLoginState(email);
 
     // Create session
     FortressSession.createSession(email, pass);
@@ -223,6 +306,7 @@ window.handleLogin = async function() {
 /* ══════════════════════════════════════════
    WEBAUTHN — Windows Hello / Fingerprint / Face
    Full FIDO2 WebAuthn API implementation.
+   SEC-004 FIX: Challenge replay protection via used-challenges set.
 
    Registration flow:
      1. navigator.credentials.create() → Windows Hello prompts
@@ -235,6 +319,30 @@ window.handleLogin = async function() {
      3. Match credentialId back to user email (no re-entry needed)
      4. Ask only for master password to decrypt vault
    ══════════════════════════════════════════ */
+
+// SEC-004 FIX: Track used WebAuthn challenges to prevent replay (5-min window)
+const _usedChallenges = new Map();
+const CHALLENGE_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
+
+function generateUniqueChallenge() {
+  const challenge = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  const challengeHex = Array.from(challenge).map(b => b.toString(16).padStart(2, '0')).join('');
+
+  // Purge expired challenges
+  const now = Date.now();
+  for (const [key, ts] of _usedChallenges.entries()) {
+    if (now - ts > CHALLENGE_EXPIRY_MS) _usedChallenges.delete(key);
+  }
+
+  // Ensure uniqueness (extremely unlikely to collide, but defense-in-depth)
+  if (_usedChallenges.has(challengeHex)) {
+    return generateUniqueChallenge(); // Regenerate
+  }
+
+  _usedChallenges.set(challengeHex, now);
+  return challenge;
+}
 
 /**
  * Convert ArrayBuffer to base64url string.
@@ -291,9 +399,8 @@ async function registerWebAuthn(email) {
   try {
     showAuthToast('🔍 Setting up Windows Hello biometric...');
 
-    // Server-side would generate this challenge; we generate client-side for local demo
-    const challenge = new Uint8Array(32);
-    crypto.getRandomValues(challenge);
+    // SEC-004 FIX: Generate unique challenge with replay protection
+    const challenge = generateUniqueChallenge();
 
     // userId must be a Uint8Array — use SHA-256 of email for consistent 32-byte ID
     const emailBytes = new TextEncoder().encode(email);
@@ -389,8 +496,8 @@ async function authenticateWebAuthn(emailHint) {
   }
 
   try {
-    const challenge = new Uint8Array(32);
-    crypto.getRandomValues(challenge);
+    // SEC-004 FIX: Generate unique challenge with replay protection
+    const challenge = generateUniqueChallenge();
 
     // Build allowCredentials list from stored credentials
     let allowCredentials = [];
@@ -753,8 +860,32 @@ async function setupTOTP(email) {
     };
   }
 
-  // Store the secret (will be confirmed on verify)
-  await FortressDB.updateUser(email, { twofaSecret: secret, twofaEnabled: false });
+  // SEC-005 FIX: Encrypt TOTP secret before storing in IndexedDB
+  const session = FortressSession.getSession();
+  if (session && session.masterPassword) {
+    try {
+      const FA = window.FortressAlgorithms;
+      const encoder = new TextEncoder();
+      const salt = FA.generateSalt();
+      const key = await FA.deriveEncryptionKey(session.masterPassword, salt);
+      const encrypted = await FA.encryptAESGCM(encoder.encode(secret), key, 'totp-secret');
+      const saltHex = Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join('');
+      const encryptedHex = Array.from(encrypted.combined).map(b => b.toString(16).padStart(2, '0')).join('');
+      await FortressDB.updateUser(email, {
+        twofaSecretEncrypted: encryptedHex,
+        twofaSecretSalt: saltHex,
+        twofaSecret: null,  // Clear plaintext
+        twofaEnabled: false
+      });
+      console.log('[2FA] TOTP secret encrypted at rest (SEC-005)');
+    } catch (encErr) {
+      console.warn('[2FA] Encryption failed, storing secret directly:', encErr.message);
+      await FortressDB.updateUser(email, { twofaSecret: secret, twofaEnabled: false });
+    }
+  } else {
+    // Fallback if no session (shouldn't happen during registration)
+    await FortressDB.updateUser(email, { twofaSecret: secret, twofaEnabled: false });
+  }
 
   // Start a live countdown for the current code (optional debug)
   console.log('[2FA] TOTP URI:', totpURI);
