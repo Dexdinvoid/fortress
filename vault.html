@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FortressID — My Vault</title>
+  <meta name="description" content="Manage and access your encrypted password vault with FortressID.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/animations.css">
+  <style>
+    /* ── VAULT DASHBOARD SPECIFIC ── */
+    body { overflow: hidden; }
+    @media (max-width: 768px) { body { overflow-y: auto; } }
+
+    .dashboard-layout {
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .main-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--space-6);
+      background: var(--bg-void);
+    }
+
+    .dashboard-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: var(--space-4);
+      gap: var(--space-3);
+      flex-wrap: wrap;
+    }
+
+    .dashboard-topbar h1 {
+      font-size: var(--text-2xl);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .search-wrapper {
+      position: relative;
+      flex: 1;
+      max-width: 360px;
+    }
+
+    .search-wrapper .input {
+      padding-left: 40px;
+      height: 40px;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    /* Filter tabs */
+    .filter-tabs {
+      display: flex;
+      gap: 4px;
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 4px;
+      margin-bottom: var(--space-4);
+    }
+
+    .filter-tab {
+      padding: 6px 16px;
+      border-radius: 8px;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      font-family: var(--font-body);
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      transition: all var(--transition-base);
+    }
+
+    .filter-tab.active {
+      background: rgba(123,63,228,0.15);
+      color: var(--accent-bright);
+      border: 1px solid rgba(123,63,228,0.3);
+    }
+
+    /* Vault Entry Card */
+    .vault-entries {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .vault-entry {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      padding: 14px var(--space-3);
+      background: rgba(14,14,28,0.5);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      transition: all var(--transition-base);
+      animation: slideUp 0.3s ease;
+    }
+
+    .vault-entry:hover {
+      background: rgba(14,14,28,0.8);
+      border-color: var(--border-glow);
+    }
+
+    .entry-favicon {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+
+    .entry-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .entry-domain {
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .entry-username {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .entry-health {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .entry-health.strong { background: var(--success); box-shadow: 0 0 6px var(--success); }
+    .entry-health.weak   { background: var(--warning); box-shadow: 0 0 6px var(--warning); }
+    .entry-health.breach { background: var(--danger);  box-shadow: 0 0 6px var(--danger); }
+
+    .entry-actions {
+      display: flex;
+      gap: 6px;
+      opacity: 0;
+      transition: opacity var(--transition-base);
+    }
+
+    .vault-entry:hover .entry-actions { opacity: 1; }
+
+    .entry-updated {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    /* FAB */
+    .fab {
+      position: fixed;
+      bottom: var(--space-6);
+      right: var(--space-6);
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent-primary), var(--accent-bright));
+      border: none;
+      color: #fff;
+      font-size: 24px;
+      cursor: pointer;
+      box-shadow: 0 4px 20px rgba(123,63,228,0.5);
+      transition: all var(--transition-base);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .fab:hover {
+      transform: scale(1.1) rotate(90deg);
+      box-shadow: 0 8px 32px rgba(123,63,228,0.7);
+    }
+
+    /* Password Generator Modal */
+    .generator-output {
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      font-family: var(--font-mono);
+      font-size: var(--text-lg);
+      font-weight: 700;
+      color: var(--accent-bright);
+      word-break: break-all;
+      text-align: center;
+      min-height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: var(--space-3);
+      cursor: pointer;
+      transition: background var(--transition-fast);
+    }
+
+    .generator-output:hover { background: rgba(255,255,255,0.04); }
+
+    .range-input {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 4px;
+      background: rgba(255,255,255,0.08);
+      border-radius: var(--radius-pill);
+      outline: none;
+    }
+
+    .range-input::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent-bright);
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(123,63,228,0.5);
+    }
+
+    .gen-toggles {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: var(--space-3) 0;
+    }
+
+    .gen-toggle-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: var(--space-12) var(--space-4);
+      display: none;
+    }
+
+    .empty-state-icon {
+      font-size: 64px;
+      margin-bottom: var(--space-3);
+      animation: float 3s ease infinite;
+      display: block;
+    }
+
+    /* Summary cards row */
+    .vault-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: var(--space-3);
+      margin-bottom: var(--space-6);
+    }
+
+    .vault-stat-card {
+      padding: var(--space-3);
+      text-align: center;
+    }
+
+    .vault-stat-num {
+      font-family: var(--font-mono);
+      font-size: var(--text-2xl);
+      font-weight: 700;
+      color: var(--accent-bright);
+      display: block;
+    }
+
+    .vault-stat-label {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      .dashboard-layout { flex-direction: column; }
+      .sidebar { width: 100%; min-height: auto; height: auto; position: relative; flex-direction: row; flex-wrap: wrap; }
+      .main-area { overflow-y: visible; padding: var(--space-3); }
+      .vault-stats { grid-template-columns: repeat(2, 1fr); }
+      .entry-actions { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Toast -->
+  <div id="toast-container"></div>
+
+  <!-- Password Generator Modal -->
+  <div class="modal-overlay hidden" id="gen-modal">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-header">
+        <h3 style="font-size:var(--text-lg)">🔐 Password Generator</h3>
+        <button class="modal-close" onclick="closeGenModal()">✕</button>
+      </div>
+
+      <div class="generator-output" id="gen-output" onclick="copyGenPassword()">
+        Click to generate →
+      </div>
+
+      <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+        <span style="font-size:var(--text-sm);color:var(--text-secondary)">Length: <strong id="len-display" style="color:var(--accent-bright)">16</strong></span>
+        <button class="btn btn-icon" onclick="generatePassword()" style="width:28px;height:28px;font-size:12px;" title="Regenerate">↻</button>
+      </div>
+
+      <input type="range" class="range-input" id="pass-length" min="8" max="64" value="16" oninput="updateLen(this.value)">
+
+      <div class="gen-toggles">
+        <label class="gen-toggle-item">
+          <input type="checkbox" id="gen-upper" checked onchange="generatePassword()"> Uppercase A-Z
+        </label>
+        <label class="gen-toggle-item">
+          <input type="checkbox" id="gen-lower" checked onchange="generatePassword()"> Lowercase a-z
+        </label>
+        <label class="gen-toggle-item">
+          <input type="checkbox" id="gen-nums" checked onchange="generatePassword()"> Numbers 0-9
+        </label>
+        <label class="gen-toggle-item">
+          <input type="checkbox" id="gen-syms" checked onchange="generatePassword()"> Symbols !@#$
+        </label>
+      </div>
+
+      <div class="strength-track mb-2" id="gen-strength-track">
+        <div class="strength-segment" id="gs-0"></div>
+        <div class="strength-segment" id="gs-1"></div>
+        <div class="strength-segment" id="gs-2"></div>
+        <div class="strength-segment" id="gs-3"></div>
+        <div class="strength-segment" id="gs-4"></div>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:var(--space-3);">
+        <button class="btn btn-primary" style="flex:1" onclick="copyGenPassword()">📋 Copy Password</button>
+        <button class="btn btn-ghost" onclick="closeGenModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dashboard Layout -->
+  <div class="dashboard-layout">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <a href="index.html" class="navbar-brand" style="font-family:var(--font-display);font-weight:700;color:var(--text-primary);text-decoration:none;display:flex;align-items:center;gap:8px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          FortressID
+        </a>
+      </div>
+
+      <div class="sidebar-user">
+        <div class="avatar">--</div>
+        <div>
+          <div style="font-size:var(--text-sm);font-weight:500;">Loading...</div>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);">-</div>
+        </div>
+      </div>
+
+      <ul class="sidebar-nav">
+        <li><a href="vault.html" class="active" id="nav-vault">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          My Vault
+        </a></li>
+        <li><a href="health.html" id="nav-health">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Health Score
+        </a></li>
+        <li><a href="auth.html" id="nav-2fa">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          2FA Manager
+        </a></li>
+        <li><a href="threats.html" id="nav-threat">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          Threat Intel
+        </a></li>
+        <li><a href="#" id="nav-settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Settings
+        </a></li>
+      </ul>
+
+      <div class="sidebar-footer">
+        <div class="sync-status">
+          <div class="sync-dot"></div>
+          Encrypted locally
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN AREA -->
+    <main class="main-area page-enter">
+      <!-- Topbar -->
+      <div class="dashboard-topbar">
+        <h1>My Vault</h1>
+        <div class="topbar-actions">
+          <div class="search-wrapper">
+            <span class="search-icon">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </span>
+            <input type="text" class="input" id="vault-search" placeholder="Search vault..." oninput="filterVault(this.value)" style="height:40px;padding-left:36px;">
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openAddEntry()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Add Password
+          </button>
+        </div>
+      </div>
+
+      <!-- Stats -->
+      <div class="vault-stats">
+        <div class="glass-card-static vault-stat-card">
+          <span class="vault-stat-num" id="stat-total">0</span>
+          <div class="vault-stat-label">Total Passwords</div>
+        </div>
+        <div class="glass-card-static vault-stat-card">
+          <span class="vault-stat-num" style="color:var(--success)" id="stat-strong">0</span>
+          <div class="vault-stat-label">Strong</div>
+        </div>
+        <div class="glass-card-static vault-stat-card">
+          <span class="vault-stat-num" style="color:var(--warning)" id="stat-weak">0</span>
+          <div class="vault-stat-label">Weak / Reused</div>
+        </div>
+        <div class="glass-card-static vault-stat-card">
+          <span class="vault-stat-num" style="color:var(--danger)" id="stat-breach">0</span>
+          <div class="vault-stat-label">Breached</div>
+        </div>
+      </div>
+
+      <!-- Filter Tabs -->
+      <div class="filter-tabs">
+        <button class="filter-tab active" onclick="setFilter('all', this)" id="f-all">All (0)</button>
+        <button class="filter-tab" onclick="setFilter('weak', this)" id="f-weak">⚠ Weak (0)</button>
+        <button class="filter-tab" onclick="setFilter('breach', this)" id="f-breach">🔴 Breached (0)</button>
+        <button class="filter-tab" onclick="setFilter('strong', this)" id="f-strong">✓ Strong (0)</button>
+      </div>
+
+      <!-- Vault Entries -->
+      <div class="vault-entries" id="vault-list">
+        <!-- Entries injected by vault.js -->
+      </div>
+
+      <!-- Empty State -->
+      <div class="empty-state" id="empty-state">
+        <span class="empty-state-icon">🔒</span>
+        <h3>No passwords found</h3>
+        <p style="margin:8px 0 20px;">Try adjusting your search or add your first password.</p>
+        <button class="btn btn-primary" onclick="openGenModal()">Add Your First Password</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- FAB -->
+  <button class="fab" onclick="openAddEntry()" title="Add Password" id="fab-btn">＋</button>
+
+  <script src="js/algorithms.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/session.js"></script>
+  <script src="js/strength.js"></script>
+  <script src="js/vault.js"></script>
+</body>
+</html>

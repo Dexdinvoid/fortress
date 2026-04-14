@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FortressID — Global Threat Intelligence</title>
+  <meta name="description" content="Monitor real-time global cyber threats and breach intelligence with FortressID's threat dashboard.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/animations.css">
+  <style>
+    body { overflow: hidden; }
+    @media (max-width: 768px) { body { overflow-y: auto; } }
+
+    .dashboard-layout {
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .main-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--space-6);
+      background: var(--bg-void);
+    }
+
+    .threats-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: var(--space-6);
+    }
+
+    /* Stat Cards */
+    .threat-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: var(--space-3);
+      margin-bottom: var(--space-6);
+    }
+
+    .threat-stat {
+      padding: var(--space-4) var(--space-3);
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .threat-stat::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+    }
+
+    .threat-stat.red::before { background: var(--danger); }
+    .threat-stat.orange::before { background: var(--warning); }
+    .threat-stat.purple::before { background: var(--accent-bright); }
+    .threat-stat.green::before { background: var(--success); }
+
+    .threat-stat-num {
+      font-family: var(--font-mono);
+      font-size: clamp(20px, 2.5vw, 32px);
+      font-weight: 700;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .threat-stat-trend {
+      font-size: var(--text-xs);
+      font-family: var(--font-mono);
+      padding: 2px 6px;
+      border-radius: var(--radius-pill);
+    }
+
+    .trend-up {
+      background: rgba(239,68,68,0.15);
+      color: var(--danger);
+    }
+
+    .trend-down {
+      background: rgba(16,185,129,0.15);
+      color: var(--success);
+    }
+
+    /* Charts Section */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: var(--space-4);
+      margin-bottom: var(--space-4);
+    }
+
+    /* Donut Chart */
+    .donut-chart-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .donut-ring {
+      width: 160px;
+      height: 160px;
+      border-radius: 50%;
+      background: conic-gradient(
+        #EF4444 0% 43%,
+        #F97316 43% 74%,
+        #EAB308 74% 88%,
+        #8B5CF6 88% 100%
+      );
+      position: relative;
+      margin: var(--space-3) auto;
+    }
+
+    .donut-ring::after {
+      content: '';
+      position: absolute;
+      inset: 30px;
+      background: var(--bg-elevated);
+      border-radius: 50%;
+    }
+
+    .donut-legend {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .donut-legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .legend-pct {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+    }
+
+    /* Sparkline */
+    .sparkline-container {
+      position: relative;
+      height: 80px;
+    }
+
+    .sparkline-container svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Breach Feed */
+    .breach-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    .breach-event {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      padding: 12px var(--space-3);
+      background: rgba(14,14,28,0.5);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid;
+      border-radius: var(--radius-md);
+      animation: slideUp 0.3s ease;
+    }
+
+    .breach-event.critical { border-left-color: var(--danger); }
+    .breach-event.high     { border-left-color: var(--warning); }
+    .breach-event.medium   { border-left-color: var(--accent-bright); }
+
+    .breach-event-icon { font-size: 20px; flex-shrink: 0; }
+
+    .breach-event-info { flex: 1; }
+
+    .breach-event-title {
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .breach-event-detail {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .breach-event-time {
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .breach-event-count {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--danger);
+    }
+
+    /* Map (reuse from index but smaller) */
+    .threat-map-wrapper {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background: rgba(8,8,15,0.6);
+      padding: var(--space-3);
+    }
+
+    @media (max-width: 1024px) {
+      .charts-grid { grid-template-columns: 1fr; }
+      .threat-stats { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 768px) {
+      .dashboard-layout { flex-direction: column; }
+      .sidebar { display: none; }
+      .main-area { padding: var(--space-3); }
+      .threat-stats { grid-template-columns: repeat(2, 1fr); }
+      body { overflow-y: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast-container"></div>
+
+  <div class="dashboard-layout">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <a href="index.html" class="navbar-brand" style="font-family:var(--font-display);font-weight:700;color:var(--text-primary);text-decoration:none;display:flex;align-items:center;gap:8px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          FortressID
+        </a>
+      </div>
+      <div class="sidebar-user">
+        <div class="avatar">AK</div>
+        <div>
+          <div style="font-size:var(--text-sm);font-weight:500;">Alex Kumar</div>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);">alex@fortressid.com</div>
+        </div>
+      </div>
+      <ul class="sidebar-nav">
+        <li><a href="vault.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          My Vault
+        </a></li>
+        <li><a href="health.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Health Score
+        </a></li>
+        <li><a href="auth.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          2FA Manager
+        </a></li>
+        <li><a href="threats.html" class="active">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          Threat Intel
+        </a></li>
+        <li><a href="#">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33..."/></svg>
+          Settings
+        </a></li>
+      </ul>
+      <div class="sidebar-footer">
+        <div class="sync-status"><div class="sync-dot"></div>Live intelligence feeds</div>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <main class="main-area page-enter">
+      <!-- Topbar -->
+      <div class="threats-topbar">
+        <div>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px;">
+            <h1 style="font-size:var(--text-2xl);">Global Threat Intelligence</h1>
+            <span class="live-dot">Live</span>
+          </div>
+          <p style="font-size:var(--text-sm);color:var(--text-muted);">Last updated: <span id="live-timestamp" style="font-family:var(--font-mono);color:var(--accent-bright)"></span></p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <select class="input" id="time-range" style="height:36px;width:auto;padding:0 12px;font-size:var(--text-sm)">
+            <option>Last 24 hours</option>
+            <option>Last 7 days</option>
+            <option>Last 30 days</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" onclick="refreshFeed()">↻ Refresh</button>
+        </div>
+      </div>
+
+      <!-- Stat Cards -->
+      <div class="threat-stats">
+        <div class="glass-card-static threat-stat red">
+          <span class="threat-stat-num" style="color:var(--danger)" id="t-counter-1">—</span>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:6px;">Total Compromised (loading...)</div>
+          <span class="threat-stat-trend trend-up">Loading...</span>
+        </div>
+        <div class="glass-card-static threat-stat orange">
+          <span class="threat-stat-num" style="color:var(--warning)" id="t-counter-2">—/sec</span>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:6px;">Breach Rate</div>
+          <span class="threat-stat-trend trend-up">Loading...</span>
+        </div>
+        <div class="glass-card-static threat-stat purple">
+          <span class="threat-stat-num" style="color:var(--accent-bright)" id="t-counter-3">—</span>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:6px;">Unique Breach Sources</div>
+          <span class="threat-stat-trend trend-down">Loading...</span>
+        </div>
+        <div class="glass-card-static threat-stat green">
+          <span class="threat-stat-num" style="color:var(--success)" id="t-counter-4">—</span>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:6px;">Active Attack Vectors</div>
+          <span class="threat-stat-trend trend-up">Loading...</span>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="charts-grid">
+        <!-- Map + sparkline -->
+        <div>
+          <div class="glass-card-static" style="padding:var(--space-4);margin-bottom:var(--space-3);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-3);">
+              <h3 style="font-size:var(--text-base);">Global Breach Intensity</h3>
+              <span class="badge badge-danger">High Alert</span>
+            </div>
+            <div class="threat-map-wrapper">
+              <svg viewBox="0 0 1000 480" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;">
+                <rect width="1000" height="480" fill="rgba(8,8,15,0.8)"/>
+                <!-- Simplified landmasses with threat-intensity coloring -->
+                <path d="M80 60L280 60L300 140L260 220L200 260L150 240L100 180L70 120Z" fill="rgba(239,68,68,0.8)" opacity="0.9"/>
+                <path d="M150 260L200 260L210 310L180 340L150 320Z" fill="rgba(245,158,11,0.6)"/>
+                <path d="M170 360L280 340L310 420L280 470L200 480L160 440L160 400Z" fill="rgba(123,63,228,0.5)"/>
+                <path d="M280 20L360 10L380 60L340 90L290 70Z" fill="rgba(123,63,228,0.2)"/>
+                <path d="M380 70L480 60L490 130L460 180L420 170L390 140Z" fill="rgba(245,158,11,0.75)" opacity="0.85"/>
+                <path d="M350 80L380 70L390 100L370 120L345 105Z" fill="rgba(245,158,11,0.5)"/>
+                <path d="M440 30L500 20L510 80L480 95L450 75Z" fill="rgba(123,63,228,0.4)"/>
+                <path d="M480 60L580 50L590 130L560 170L500 160L490 130Z" fill="rgba(123,63,228,0.45)"/>
+                <path d="M540 20L900 10L870 120L720 160L600 130L580 50Z" fill="rgba(123,63,228,0.35)"/>
+                <path d="M520 160L640 150L650 240L590 260L540 240L520 200Z" fill="rgba(123,63,228,0.5)"/>
+                <path d="M400 190L560 180L570 380L500 420L400 410L370 300Z" fill="rgba(123,63,228,0.35)"/>
+                <path d="M640 160L700 150L720 230L680 280L640 260L630 200Z" fill="rgba(239,68,68,0.7)"/>
+                <path d="M700 80L850 60L870 160L820 190L730 200L700 150Z" fill="rgba(239,68,68,0.85)"/>
+                <path d="M760 200L830 190L840 260L800 290L760 270Z" fill="rgba(245,158,11,0.5)"/>
+                <path d="M860 90L910 80L920 130L880 150L855 125Z" fill="rgba(245,158,11,0.7)"/>
+                <path d="M760 300L900 280L950 380L880 440L790 430L750 360Z" fill="rgba(123,63,228,0.3)"/>
+
+                <!-- Animated attack origin dots -->
+                <circle cx="250" cy="130" r="5" fill="rgba(239,68,68,0.9)">
+                  <animate attributeName="r" values="4;8;4" dur="2s" repeatCount="indefinite"/>
+                  <animate attributeName="opacity" values="0.9;0.2;0.9" dur="2s" repeatCount="indefinite"/>
+                </circle>
+                <circle cx="750" cy="120" r="6" fill="rgba(239,68,68,0.9)">
+                  <animate attributeName="r" values="5;10;5" dur="1.6s" repeatCount="indefinite"/>
+                  <animate attributeName="opacity" values="0.9;0.1;0.9" dur="1.6s" repeatCount="indefinite"/>
+                </circle>
+                <circle cx="670" cy="200" r="5" fill="rgba(239,68,68,0.9)">
+                  <animate attributeName="r" values="4;8;4" dur="1.9s" repeatCount="indefinite"/>
+                </circle>
+                <circle cx="430" cy="110" r="4" fill="rgba(245,158,11,0.9)">
+                  <animate attributeName="r" values="3;6;3" dur="2.4s" repeatCount="indefinite"/>
+                </circle>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 24h Trend Sparkline -->
+          <div class="glass-card-static" style="padding:var(--space-4);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-3);">
+              <h3 style="font-size:var(--text-base);">24-Hour Breach Trend</h3>
+              <span style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--danger)">▲ 47.3/sec avg</span>
+            </div>
+            <div class="sparkline-container">
+              <svg viewBox="0 0 600 80" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="rgba(123,63,228,0.4)"/>
+                    <stop offset="100%" stop-color="rgba(123,63,228,0)"/>
+                  </linearGradient>
+                </defs>
+                <!-- Area fill -->
+                <path d="M0 60 L25 55 L50 45 L75 50 L100 40 L125 42 L150 30 L175 35 L200 25 L225 30 L250 20 L275 28 L300 15 L325 22 L350 18 L375 25 L400 20 L425 30 L450 25 L475 35 L500 28 L525 40 L550 35 L575 30 L600 38 L600 80 L0 80 Z" fill="url(#sparkGrad)"/>
+                <!-- Line -->
+                <polyline points="0,60 25,55 50,45 75,50 100,40 125,42 150,30 175,35 200,25 225,30 250,20 275,28 300,15 325,22 350,18 375,25 400,20 425,30 450,25 475,35 500,28 525,40 550,35 575,30 600,38"
+                  fill="none" stroke="var(--accent-bright)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <!-- Current point -->
+                <circle cx="600" cy="38" r="5" fill="var(--accent-bright)">
+                  <animate attributeName="r" values="4;7;4" dur="1.5s" repeatCount="indefinite"/>
+                </circle>
+                <!-- Hour labels -->
+                <text x="0" y="78" fill="rgba(92,84,120,0.8)" font-size="9" font-family="JetBrains Mono">00:00</text>
+                <text x="148" y="78" fill="rgba(92,84,120,0.8)" font-size="9" font-family="JetBrains Mono">08:00</text>
+                <text x="298" y="78" fill="rgba(92,84,120,0.8)" font-size="9" font-family="JetBrains Mono">16:00</text>
+                <text x="564" y="78" fill="rgba(92,84,120,0.8)" font-size="9" font-family="JetBrains Mono">Now</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Donut + Rankings -->
+        <div style="display:flex;flex-direction:column;gap:var(--space-3);">
+          <!-- Donut -->
+          <div class="glass-card-static" style="padding:var(--space-4);">
+            <h3 style="font-size:var(--text-base);margin-bottom:var(--space-3);">Attack Vectors</h3>
+            <div class="donut-chart-wrapper">
+              <div class="donut-ring"></div>
+              <div class="donut-legend">
+                <div class="donut-legend-item">
+                  <div class="legend-dot" style="background:#EF4444"></div>
+                  <span>Credential Stuffing</span>
+                  <span class="legend-pct">43%</span>
+                </div>
+                <div class="donut-legend-item">
+                  <div class="legend-dot" style="background:#F97316"></div>
+                  <span>Phishing Attacks</span>
+                  <span class="legend-pct">31%</span>
+                </div>
+                <div class="donut-legend-item">
+                  <div class="legend-dot" style="background:#EAB308"></div>
+                  <span>Brute Force</span>
+                  <span class="legend-pct">14%</span>
+                </div>
+                <div class="donut-legend-item">
+                  <div class="legend-dot" style="background:#8B5CF6"></div>
+                  <span>Data Breach / API</span>
+                  <span class="legend-pct">12%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Most Targeted Data Types (populated from real HIBP data) -->
+          <div class="glass-card-static" style="padding:var(--space-4);flex:1;">
+            <h3 style="font-size:var(--text-base);margin-bottom:var(--space-3);">Most Targeted Data Types</h3>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <div style="text-align:center;padding:20px 0;color:var(--text-muted);font-size:var(--text-xs);">
+                Loading real breach data...
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Breach Feed -->
+      <div class="glass-card-static" style="padding:var(--space-4);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-3);">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <h3 style="font-size:var(--text-base);">Live Breach Event Feed</h3>
+            <span class="live-dot">Live</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="addFeedEvent()">▷ Simulate Event</button>
+        </div>
+        <div class="breach-feed" id="breach-feed">
+          <!-- Injected by threats.js -->
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/threats.js?v=2"></script>
+</body>
+</html>

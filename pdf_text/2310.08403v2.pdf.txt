@@ -1,0 +1,1794 @@
+Vault: Decentralized Storage Made Durable
+Guangda Sun
+National University of Singapore
+sung@comp.nus.edu.sg
+Jialin Li
+National University of Singapore
+lĳl@comp.nus.edu.sg
+Abstract
+Decentralized storage networks (DSNs) are storage sys-
+tems powered by permissionless nodes. Data placement
+in DSNs must tolerate not only storage-device failures
+but also adversarial behavior that targets data avail-
+ability. Byzantine nodes introduce unique challenges
+due to collusion and adaptive attacks. They can target
+specific data blocks by clustering within a block’s place-
+ment group, reducing the number of rational nodes and
+weakening failure tolerance. In this work, we propose a
+global defense against Byzantine nodes across all place-
+ment groups. We introduce a node-centric approach that
+guarantees stable incentives for rational nodes regard-
+less of the number of Byzantine nodes in their placement
+groups. Building on this approach, we design Vault,
+a DSN that uses sampling-based data placement with
+verifiable randomness. Compared with prior DSNs, this
+placement strategy allows Vault to scale simultaneously
+in storage volume, on-chain footprint, and Byzantine tol-
+erance. Ourpreliminary results show thatVault achieves
+the desired availability with scalable storage overhead
+while maintaining scalable fault tolerance.
+1
+Introduction
+Decentralized storage networks (DSNs) [12, 22, 23, 25,
+36, 41, 46, 51, 55] provide reliable, long-term data stor-
+age without trusting any single participant. They are
+increasingly deployed in production: 60% of decentral-
+ized applications use the IPFS/Filecoin [41] stack for
+off-chain storage [44], Arweave [55] archives ledger data
+for Solana, Avalanche, and other chains [15,40], and the
+top DSNs collectively host over an Exabyte of data [7].
+Unlike centralized storage, DSNs rely on permissionless
+nodes that join and leave freely, and use blockchains
+for governance and coordination in place of trusted
+operators.
+Ideally, a DSN should achieve three properties: data
+availability despite Byzantine participants, storage scalabil-
+ity that grows linearly with participants, and blockchain
+efficiency with small, constant on-chain state per data
+block. Achieving all three properties, however, is chal-
+lenging due to Byzantine behaviors. As in traditional
+distributed storage, each data block in a DSN is stored
+redundantly on a placement group of nodes. However,
+irrational Byzantine nodes can ignore incentives [3],
+collude within a placement group, and discard stored
+data simultaneously [49,52]. Data availability therefore
+depends on sufficient honest nodes in each group, yet it
+is well-known that Byzantine nodes cannot be reliably
+identified. A second challenge is erasure coding integrity.
+Assigning unique encoded fragments to nodes normally
+requires coordination, but in a decentralized setting,
+such coordination demands costly BFT consensus, and
+a single Byzantine node can poison data read and repair.
+We review prior DSN designs in §2.2 and conclude that
+they all fall short of at least one of the three properties
+(table 1).
+We trace the root cause to the data-centric approach in
+prior systems. Existing DSNs form and incentivize each
+placement group independently, tying rewards to indi-
+vidual data blocks. To tolerate N
+3 Byzantine nodes, each
+group needs more than N
+3 members, which contradicts
+storage scalability. In practice, groups are kept small, al-
+lowing Byzantine nodes to concentrate and compromise
+selected groups. When they do, honest nodes in those
+groups receive diluted rewards and may leave, further
+weakening availability.
+Our key insight is that provisioning every group
+against worst-case Byzantine power is sufficient but
+not necessary. We propose a novel node-centric approach:
+instead of allocating incentives per data block, we re-
+ward each node equally for its storage contributions,
+regardless of which groups it joins. Under this model,
+Byzantine nodes clustering in a group have no impact
+on the rewards of honest nodes. Honest nodes therefore
+remain in place, and availability is preserved as long as
+enough of them join each group.
+We then design Vault, a concrete DSN instance of
+this node-centric approach that guarantees sufficient
+honest nodes in each group. Vault forms placement
+group through random sampling. Each node evaluates a
+verifiable random function (VRF) [19,35] on each data
+block’s hash; the node is endorsed for that block’s group
+if the VRF output falls below a public sampling rate. Be-
+cause VRF outputs are pseudorandom and independent
+across nodes, the expected number of honest endorsees
+per group is uniform and tunable, regardless of how
+Byzantine nodes distribute and adapt. We further ap-
+1
+arXiv:2310.08403v2  [cs.DC]  6 Apr 2026
+ply random sampling to erasure coding: each endorsed
+node independently samples a fragment in the encoding
+space, without coordination or heavy on-chain meta-
+data. Vault applies verifiable rateless erasure code [29]
+to improve space efficiency and to allow any party to
+check fragment integrity, preventing Byzantine nodes
+from poisoning data.
+We build a complete Vault prototype and prove that
+it provides strong data availability even in the presence
+of 1
+3 strong adversaries. Our Vault design also applies
+several optimizations that improve the efficiency and
+cost of placement group discovery and data repair. We
+evaluate the prototype through large-scale simulation
+and a geo-distributed deployment of 10,000 nodes across
+five continents. Overall, this paper makes the following
+contributions:
+• We identify the data-centric incentive model as the
+root cause of the availability-scalability-efficiency
+trade-off in existing DSNs, and propose a novel
+node-centric approach that decouples honest-node
+rewards from Byzantine distribution (§3).
+• We design a VRF-based sampling mechanism for
+both placement-group formation and erasure cod-
+ing assignment. This mechanism requires only con-
+stant on-chain state per data block, supports trust-
+less fragment verification, and tolerates a Byzantine
+fraction that scales with the network (§4).
+• We evaluate Vault extensively: in simulation, Vault
+maintains data availability over 10 years at 2× re-
+dundancy; in real deployment, Vault achieves 30–
+40 second latency for 1 GB objects, comparable to
+Swarm [25], with near-constant performance as the
+network scales (§6).
+2
+Background and Motivation
+2.1
+Data Placement in DSNs
+Decentralized storage networks (DSNs) provide blob
+storage backed by resources collectively contributed
+by permissionless nodes. Some nodes are rational and
+aim to maximize profit from their storage supply, while
+others are Byzantine,behaving arbitrarilyandpotentially
+maliciously [3]. For simplicity, we assume nodes with
+uniform storage supply; heterogeneous nodes can be
+modeled with virtual nodes [50].
+We focus on data placement: which nodes store re-
+dundant fragments for each data block, and what form
+(replication or erasure coding [43]) that redundancy
+takes. As in traditional distributed storage, the nodes
+assigned to a data block form its placement group. Byzan-
+tine nodes can attack data placement by strategically
+Table 1: Comparison of data placement solutions in
+DSNs. N: total number of nodes, S: per-node storage sup-
+ply (assuming uniform nodes), D: number of stored data
+blocks, P: placement-group size. On-chain footprints
+exclude O(N) staking states common to all DSNs.
+Solution
+Volume
+On-chain
+Footprint
+Fault
+Tolerance
+On-
+chain [22,41,51]
+O(N ·S)
+O(D·P)
+O(P)
+Full [36,46,55]
+O( N
+P ·S)
+O(1)
+O(P)
+Permissioned [12,
+23]
+O(S)
+O(D)
+O(1)
+Neighborhood [25] O( N
+P ·S)
+O(1)
+O(N)
+Vault
+O(N ·S)
+O(D)
+O(N)
+joining specific groups to reduce their effective reliabil-
+ity [28,33]. As Byzantine participation dilutes per-node
+rewards, rational nodes may leave, further weakening
+groups whose nominal sizes still appear sufficient. Such
+“silent” attacks cannot be detected prior to data loss with
+techniques such as proof of retrievability [47].
+DSN data placement relies on blockchains for gov-
+ernance, analogous to a metadata server in centralized
+storage. Some DSNs record placement metadata explic-
+itly as on-chain state, while others derive placements
+algorithmically with on-chain overhead independent
+of group size. Algorithmic placement is more scalable,
+but no existing approach simultaneously achieves all
+three of our target properties: Byzantine fault tolerance,
+scalable storage volume, and efficient on-chain footprint.
+2.2
+Limitations of Prior DSNs
+Table 1 summarizes prior DSN data placement ap-
+proaches along three dimensions: storage volume, on-
+chain footprint, and fault tolerance. To our best knowl-
+edge, Vault is the first DSN that simultaneously achieves
+all three properties.
+On-chain placement.
+Filecoin [41], Sia [51], and
+Shelby [22] achieve scalable storage volume but record
+placement metadata explicitly as on-chain contracts, so
+theirfootprint grows with group size. To bound on-chain
+overhead, they use small, fixed groups (fewer than 10 in
+Filecoin, 30 by default in Sia). These groups do not scale
+with the network, allowing a fraction of Byzantine nodes
+to dominate individual groups. Scaling groups to tol-
+erate a global Byzantine fraction would make on-chain
+overhead infeasible.
+2
+Full replication.
+Permacoin [36], Retricoin [46], and
+Arweave [55] achieve constant on-chain footprint by
+relying on incentives rather than mandatory placement.
+Because groups are unmanaged with no coordination,
+these systems fail to support erasure coding and must
+use replication. If groups do not scale with Byzantine
+participation, Byzantine nodes can cluster within and
+monopolize specific groups. If groups do scale with net-
+work size, storage volume is constrained by individual
+node capacity. In practice, Arweave stores only 350 TiB
+across roughly 100 nodes1.
+Permissioned committees.
+Walrus [12] selects the top
+1000 staked nodes as a committee to store all data per
+epoch. It uses algorithmic placement to map blocks to
+committee subsets,yielding a scalable on-chain footprint
+and efficient erasure coding. However, storage volume
+is bounded by the committee size, and a fraction of
+Byzantine nodes can compromise the fixed committee
+at sufficient system scale.
+Neighborhood replication.
+Swarm [25] partitions
+nodes into disjoint neighborhoods; each neighborhood
+replicates the same data and shares rewards. Data blocks
+are routed to neighborhoods via a DHT [34, 50]. Dis-
+jointness provides O(N) fault tolerance: a Byzantine
+node occupies only one neighborhood, so at most a
+fraction of neighborhoods is compromised. However,
+in-neighborhood replication limits storage volume. To re-
+cover from compromised neighborhoods, Swarm adds a
+cross-neighborhood EC layer, but redundancy loss from
+failed neighborhoods requires manual repair and adds
+storage overhead on top of replication.
+3
+Model and Approach
+In this section,we detailthe system modelandthe design
+goals. We then discuss the challenges to achieve our
+goals. Lastly, we introduce our random sampling-based
+approach.
+3.1
+System Model and Goals
+In this work, we assume a decentralized, permissionless
+network. Nodes can join and leave the network freely.
+Each node possesses some persistent storage device(s)
+to store data. For simplicity, we assume equal storage
+capacity on each node; handling node heterogeneity
+can employ virtual nodes from seminar works [50]. The
+network is assumed to be partially synchronous.
+1https://viewblock.io/arweave
+Nodes do not trust each other. Honest nodes are ra-
+tional2 and follow the protocol precisely [3]. Byzantine
+nodes can deviate arbitrarily from the protocol, and
+may behave irrationally. Each node possesses a unique
+private/public key pair. Byzantine nodes are computa-
+tionally bounded, and cannot subvert the cryptographic
+algorithms used in the paper. We assume the presence of
+a Proof of Stake [18,28] protocol that defend Sybil attacks;
+as such, at most 1
+3 of the nodes are Byzantine at any time.
+We also assume the presence of a BFT blockchain proto-
+col [8,10,18,39,56]; the blockchain guarantees safety and
+liveness, and exposes a cryptocurrency as incentives to
+the nodes.
+The set of nodes in the network collectively imple-
+ments a distributed storage service. The service exposes
+a get, put, and delete interface. A put stores a blob of
+data into the service and returns an identifier; a get
+takes an identifier, and returns the blob if the data was
+successfully stored before; delete takes an identifier, and
+removes the data if it is stored in the system. All data are
+immutable; updating an existing data requires a deletion
+followed by a new put.
+The distributed storage service should satisfy the
+following design goals:
+• Data Availability: If a data blob is successfully
+stored in the system, subsequent retrieval of the
+data should return the exact blob eventually.
+• Storage Scalability: The overall storage capacity
+should increase linearly with more participating
+nodes in the system.
+• Blockchain Efficiency: Storing a data blob (includ-
+ing repair) shouldonly require one blockchain trans-
+action with a small, constant blockchain state size.
+3.2
+Challenges
+Availability and scalability trade-off
+Data availability
+and storage scalability are common design goals for tra-
+ditionaldistributedstorage systems [9,11,13,16,17,38,53].
+A key enabler for these properties is centralized control.
+The operator can divide the system nodes into placement
+groups based on their failure domains. Given that the
+operator is aware and fully controls the node physical
+location (e.g., rack, pod, cluster, data center, and region),
+they can strategically form these groups to minimize
+correlated failures within each group. Therefore, data
+stored in a placement group have high availability guar-
+antees. When nodes within a group fail, the operator can
+add nodes to restore the redundancy, while maintaining
+the same minimum failure correlation. With highly avail-
+able placement groups, the system can horizontally scale
+2A node is rational if its actions maximize its expected profit.
+3
+Figure 1: Comparison of data- and node-centric strategies and random sampling approach. Red circles are Byzantine
+nodes. VRF output is normalized for brevity.
+the storage capacity by adding more groups, without
+compromising availability.
+The combination of permissionless setting and irra-
+tional adversaries in a decentralized network makes
+simultaneous data availability and storage scalability a
+harder challenge. To achieve scalability,the system needs
+to partition nodes into placement groups to store disjoint
+set of data. However, without centralized control, no
+entity in the system can reliably detect failure correlation
+within each group. More critically, Byzantine nodes can
+concentrate within a few groups; once they collude and
+discard the data simultaneously, data availability can
+be easily compromised. Even when group formation is
+done carefully [33], Byzantine entities can adapt (e.g., by
+leaving and re-joining with different IDs) and eventually
+compromise a group. Traditional BFT protocols [3,10,56]
+address this issue by requiring an honest majority. How-
+ever, given that a third of all nodes can be Byzantine,
+having an honest majority in every group violates our
+storage scalability requirement: Adding nodes no longer
+results in more groups with additional capacity.
+Erasure coding and repair integrity
+Erasure coding
+(EC), using codes such as Reed-Solomon code, Local Re-
+construction Code (LRC) [9],and regenerating codes [42],
+is a common technique for improving storage efficiency.
+Regardless of the exact code construction, commonly
+deployed EC requires sufficient nodes storing unique
+encoded symbols to survive simultaneous failures, so
+that the original data can be reconstructed. This invari-
+ant needs to hold throughout the lifetime of each stored
+data.
+Proper EC and symbol assignment is straightforward
+in the presence of a trusted,centralized service. However,
+without centralized trust, symbol assignment becomes
+a coordination problem that requires BFT consensus.
+Given that each repair involves encoded symbol gen-
+eration and assignment, a data blob requires recurring
+BFT transactions throughout its lifetime, violating our
+blockchain efficiency goal.
+The presence of Byzantine nodes also introduces chal-
+lenges to encoding integrity. Unlike replication where
+any party can independently verify data integrity using
+the data hash, it is non-trivial for a node to validate the
+correctness of an encoded symbol. A single Byzantine
+node can easily poison repair and data reads. The naive
+solution of recording all encoded symbol hashes in the
+blockchain violates our blockchain efficiency goal, since
+the transaction state size is no longer constant.
+3.3
+The Case for Random Sampling
+The availability scalability trade-off appears fundamen-
+tal: To tolerate N
+3 Byzantine nodes, each placement group
+needs to include more than N
+3 nodes, which contradicts
+storage scalability. Our contribution that sidesteps this
+trade-off is a new group formation technique that pre-
+serves data availability. Data availability requires at least
+k non-failure nodes to store unique data fragments in
+each placement group, where k fragments can recon-
+struct the data. Our key insight is that having group size
+of f + k is a sufficient but not necessary condition. In
+fact, such “group-centric” strategy, where each group
+is formed independently, assumes the presence of f
+Byzantine nodes in every group and is overly conser-
+vative. Instead, we propose a node-centric approach:
+Each honest node selects which placement group to
+join through independent random sampling. By prop-
+erly setting the sampling rate, we can ensure that each
+placement group contains at least k honest nodes with
+overwhelming probability. Byzantine nodes may devi-
+ate from this sampling and collude to concentrate in
+certain groups. However, even if a group is dominated
+by Byzantine nodes, the presence of at least k honest
+nodes can guarantee availability of the data.
+Figure 1 illustrates our approach. Under the data-
+centric strategy, Byzantine nodes can cluster in a group
+and dilute rewards, driving rational nodes away. The
+node-centric approach does not attempt to maintain a
+uniform number of nodes per group. Instead, it bounds
+the number of groups each node can join through ran-
+4
+dom sampling, so the expected number of honest nodes
+per group remains stable regardless of Byzantine distri-
+bution.
+Correctness of our sampling approach relies on three
+conditions. First, the sampling outcome of a node is
+publicly verifiable, and once revealed, it becomes im-
+mutable. Second, correctness of data fragments stored
+on any node is publicly verifiable; otherwise, Byzantine
+nodes can poison the data in a group even with sufficient
+honest nodes. §4 details how we apply cryptographic
+algorithms to address both challenges.
+Lastly, without centralized admission, decentralized
+distributed storage relies on incentives to attract par-
+ticipants and continued storage contributions. Our ap-
+proach requires distributing fair incentives to honest
+nodes for sustainability and data availability. In partic-
+ular, our sampling-based approach uniformly assigns
+honest nodes to placement groups, and therefore should
+offer equal incentives to each honest node. Prior sys-
+tems [12,22,23,25,36,41,46,51,55] apply a “data-centric”
+approach, in which each stored data is allocated cer-
+tain amount of incentives, regardless of the number of
+nodes storing that data. The rationale is that the sys-
+tem aims to incentivize nodes to store less populated
+data for even distribution and thus strong availability.
+However, such mechanism breaks our fair incenctive
+requirement. When Byzantine nodes concentrate in a
+placement group, the honest nodes would receive pro-
+portionally less incentives and be driven out of the
+system.
+To address this challenge, we propose a new node-
+centric incentive mechanism. The system offers equal
+incentives to every node, regardless of what data they
+store. Rational nodes would therefore store all the data
+assigned by the random sampling to maximize profit.
+Irrational Byzantine nodes can concentrate in certain
+groups. However, their presence will not impact the
+incentives received by the honest nodes in those groups.
+This ensures that the number of rational nodes in a
+group equals to the number of sampled rational nodes,
+and at least k honest nodes remain in each group with
+a proper sampling rate. The approach may result in
+uneven incentives across data, but we aruge that the
+overall incentive pool remains the same and the uneven
+incentive distribution has no impact on data availabil-
+ity. In §4, we explain how our system validates that a
+node is actually storing the assigned data before issuing
+incentives.
+Random sampling for erasure coding
+Our second
+major novelty is to apply random sampling to design
+trustless erasure coding without BFT consensus. The
+key insight is to restructure erasure coding as a selection
+problem. Specifically, the coding process conceptually
+generates a sequence of k + m encoded fragments. In-
+stead of assigning fragments to nodes, we ask each node
+to independently select an index in the sequence, and
+stores the corresponding fragment. Applying random
+sampling allows nodes to perform this selection without
+explicit BFT coordination.
+One caveat is that recovering the original data requires
+at least k unique fragments to be stored on honest nodes.
+Independent sampling can result in honest nodes storing
+repeated fragments, leading to violation of this require-
+ment. Our base solution is to sample multiple fragments
+on each node, so that every unique fragment is seletcted
+by some honest node with overwhelming probability. In
+section 4, we discuss how we apply rateless erasure code
+to improve the space efficiency of this base approach.
+4
+Vault Design
+In this section, we present Vault, the first decentralized
+storage system that simultaneously achieves the three
+properties in §3.1. The main novelty of Vault is a dis-
+tributed storage design that carefully applies random
+sampling (§3.3) to both data placement and erasure cod-
+ing. The design assumes a BFT blockchain that orders
+and executes smart contracts (i.e., transactions) with
+linearizability [26] guarantee; Vault is agnostic to the
+protocol details of the blockchain. We also assume the
+blockchain provides an incentive token that is economi-
+cally favorable to rational nodes.
+4.1
+VRF and Rateless EC Primer
+Vault applies two algorithms in its design: verifiable
+random function [35] and verifiable rateless erasure
+code [29]. We first give a primer of the two algorithms.
+Verifiable random function (VRF)
+A VRF [35] exposes
+a VRFGen and a VRFVerify function. VRFGen takes a se-
+cret key sk and an input x, and outputs a pseudorandom
+value y and a proof π. VRFVerify takes a public key pk, an
+input x, a value y, and a proof π, and outputs a boolean
+indicating whether y is the correct VRFGen output for x
+under pk. A VRF satisfies the following properties:
+Pseudorandomness: For any input x, the output y is
+indistinguishable from random to any efficientadversary
+that does not know the secret key sk.
+Uniqueness: For any input x, there is a unique output y
+that can be generated with the corresponding proof π.
+Verifiability: Given the public key pk, input x, output y,
+and proof π, anyone can efficiently verify that y is the
+correct VRF output for x under pk using VRFVerify.
+5
+Verifiable rateless erasure code
+Rateless codes are a
+family of erasure codes that has a special property. A
+rateless code generates an infinite sequence of encod-
+ing symbols from k source blocks. Any k +ε encoding
+symbols can be used to reconstruct the original data.
+This differs from traditional maximum distance separa-
+ble (MDS) codes, such as Reed-Solomon codes, which
+produce a fixed number of n encoding symbols from
+the k source blocks. Rateless erasure code exposes an
+ECEncode function, which accepts a data block and an
+index and returns the encoded fragment of that index
+in the sequence. It also exposes an ECDecode function,
+which takes k +ε encoded fragments and their indices,
+and returns the reconstructed data block.
+Internally, a rateless code such as LT codes [31] and
+raptor codes [48] split the input data into blocks. For
+each encoding symbol, it performs an XOR on some
+subset of the blocks. With sufficient number of blocks,
+the number of possible encoding symbols (exponential
+to the number of blocks) is practically infinite. To decode,
+the decoder performs XOR on the encoding symbols
+to generate symbols with lesser degrees (degree is the
+numberoforiginalblocks XORedto produce the symbol).
+The decoder repeats the process until it generates all
+degree one blocks, i.e., the original blocks.
+Using traditional rateless codes, a decoder cannot
+verify the integrity of a received encoding symbol; per-
+forming decoding using a tampered symbol would lead
+to integrity violation of the data. Verifiable rateless
+code [29] enables any third party to validate the in-
+tegrity of a received symbol with an ECVerify function.
+The scheme is also space efficient. The third party only
+needs to possess a small hash of the original data and
+the fragment with its index to ECVerify when performing
+the validation.
+4.2
+Vault Protocol
+An Vault deployment consists of three main compo-
+nents: storage nodes that provide permanent storage,
+clients which issue Store and Retrieve requests, and
+Vault smart contracts deployed on the blockchain. al-
+gorithm 1, algorithm 2, and algorithm 3 show the state
+and the pseudocode for the smart contracts, the clients,
+and the storage nodes, respectively. We only require
+the storage nodes to submit transactions and learn the
+finalized transaction blocks on the blockchain, that is,
+storage nodes and blockchain full nodes can be disjoint.
+4.2.1
+Node Management
+Vault runs in a permissionless setting. Storage nodes can
+join or leave the system at any time. To join the system, a
+storage node submits a Stake transaction with its public
+Algorithm 1 On-chain smart contracts. epoch() returns
+current block height, and blocki is the block at height i.
+Stake and Store transactions are presented with simpli-
+fication.
+1: State: stakingSet ←/0, dataSet ←/0, p ←p⋆
+2: procedure Stake(pk, stake)
+3:
+stakingSet ←stakingSet∪{pk}
+4: end procedure
+5: procedure Store(dataHash, payment)
+6:
+dataSet ←dataSet∪{dataHash}
+7: end procedure
+8: procedure Prove(pk,i,dataHash,y,π,fragIndex,frag)
+9:
+Assert i+W > epoch()
+10:
+(n∗,h∗) ←sample(stakingSet,dataSet,hash(blocki))
+11:
+Assert (pk,dataHash) = (n∗,h∗)
+12:
+Assert VRFVerify(pk,dataHash,y,proof)
+13:
+Assert y
+Y < p
+14:
+Assert hash(π) = fragIndex
+15:
+Assert ECVerify(dataHash,fragIndex,frag)
+16:
+Reward pk
+17: end procedure
+18: procedure UpdateSampleRate
+19:
+N ←|stakingSet|
+20:
+p ←
+2Ne
+(1−f)N rounded to a certain precision
+21: end procedure
+key and staking tokens, as shown in algorithm 1. The
+on-chain state maintains the set of currently staking
+nodes, which are the active storage nodes, in the system.
+The transaction adds the node to the set, and locks
+up the staked tokens, in defense of Sybil attacks. To
+leave the system, an existing node submits a UnStake
+transaction (omitted in listing), which removes the node
+from the staking set and returns the locked tokens. By
+checking the stakingSet on-chain state, all parties can
+have a consistent view of the current active storage
+nodes. Byzantine storage nodes can also freely join and
+leave the system. However,we assume Byzantine entities
+are bounded by 1
+3 of the overall tokens, so at most 1
+3 of
+the nodes in the stakingSet at any time can be Byzantine.
+4.2.2
+Data Storage
+Storage nodes in Vault are egalitarian. There is no hier-
+archy, no special roles or authorities, and all the nodes
+follow the exact same protocol. The design philosophy
+minimizes centralization and permits diverse partici-
+pants in the system to improve fault resilience.
+As shown in algorithm 2 (line 1-3), to store a data
+blob, a client submits a Store transaction with the hash
+of the data and the token payment for storage. The
+transaction does not include the actual data to reduce
+on-chain storage cost. The transaction adds the data
+6
+Algorithm 2 Client operations.
+1: procedure Store(data)
+2:
+h ←hash(data)
+3:
+Submit Store(h,payment) transaction
+4:
+endorsed ←/0
+5:
+while |endorsed| < Ne do
+6:
+Wait for Endorsed(h,pk,y,π)
+7:
+Assert VRFVerify(pk,h,y,π)
+8:
+Assert y
+Y < p
+9:
+fragIndex ←hash(π)
+10:
+frag ←ECEncode(data,fragIndex)
+11:
+Reply Endorsed with (fragIndex,frag)
+12:
+endorsed ←endorsed∪{pk}
+13:
+end while
+14:
+return h
+15: end procedure
+16: procedure Retrieve(dataHash)
+17:
+Broadcast Query(dataHash)
+18:
+frags ←/0
+19:
+while ECDecode(frags) = ⊥do
+20:
+WaitforQueryReply(dataHash,fragIndex,frag)
+21:
+if ECVerify(dataHash,fragIndx,frag) then
+22:
+frags ←frags∪{(fragIndex,frag)}
+23:
+end if
+24:
+end while
+25:
+return ECDecode(frags)
+26: end procedure
+hash to the dataSet on-chain state (algorithm 1 line 5-7),
+which maintains the current set of data stored in the
+system.
+Storage nodes subscribe to the blockchain (algo-
+rithm 3). For any Store transaction in a new finalized
+block (line 23-26), a node performs the following sam-
+pling procedure to determine if it is endorsed to store the
+data. It runs VRFGen with its secret key and the data
+hash h in the transaction as input, obtaining a pseudo-
+random output y and a proof π. Suppose the maximum
+VRFGen output is Y, the node calculates a ratio y
+Y . If
+the ratio is below a public target sampling rate p, the
+node is endorsed to store the data. The sampling rate
+p is stored on-chain (algorithm 1 line 1); we discuss
+how p is configured in §4.3. For data with hash h, this
+endorsement procedure forms a placement group P:
+P(h) =
+
+n ∈N | VRFGen(skn,h)
+Y
+< p
+
+where N is the set of all nodes. By properly setting
+the sampling rate, sufficient honest nodes will indepen-
+dently join the placement group with overwhelming
+probability to provide data availability. Guarantees of
+VRF ensure that Byzantine nodes cannot tamper with
+the endorsement of honest nodes.
+Algorithm 3 Node routine
+1: Synchronize blockchain states stakingSet, dataSet
+and p
+2: storage ←/0
+3: for h ∈dataSet do
+4:
+(y,π) = VRFGen(sk,h)
+5:
+if y
+Y < p then
+6:
+data ←Retrieve(h)
+▷use client operation
+7:
+fragIndex ←hash(π)
+8:
+frag ←ECEncode(data,fragIndex)
+9:
+storage ←storage∪(h,fragIndex,frag)
+10:
+end if
+11: end for
+12: for every epoch i do
+13:
+for Query(h) do
+14:
+if (h,fragIndex,frag) ∈storage then
+15:
+Reply Query with fragIndex and frag
+16:
+end if
+17:
+end for
+18:
+Update stakingSet and dataSet according to trans-
+actions in blocki
+19:
+UpdateSampleRate() ▷periodically, use on-chain
+procedure
+20:
+if p changed then
+21:
+Adjust storage accordingly
+22:
+end if
+23:
+for Store(h, _) transactions ∈blocki do
+24:
+(y,π) = VRFGen(sk,h)
+25:
+if y
+Y < p then
+26:
+Send Endorsed(h,pk,y,π) to client
+27:
+Wait for EndorsedReply(fragIndex,frag)
+28:
+Assert ECVerify(h,fragIndex,frag)
+29:
+storage ←storage∪(h,fragIndex,frag)
+30:
+end if
+31:
+end for
+32:
+(n,h) ←sample(stakingSet,dataSet,hash(blocki))
+33:
+if n = pk∧(h,fragIdx,frag) ∈storage then
+34:
+Submit Prove(pk,i,h,y,π,fragIdx,frag) trans-
+action
+35:
+end if
+36: end for
+Endorsed nodes then send an Endorsed message to
+the client with their public keys, the VRF output and the
+VRF proof. The client (algorithm 2 line 4-13) verifies the
+endorsement by invoking VRFVerify and similarly calcu-
+lates the ratio y/Y. It sends erasure coded data fragments
+to the verified endorsed nodes. As introduced in §3.3, we
+use a sampling-based approach to independently select
+random fragments for the endorsed nodes. To ensure
+each endorser selects a unique fragment with high prob-
+ability, we perform sampling on the infinite encoding
+space of a verifiable rateless EC (§4.1). Compared to
+7
+the straw man solution that samples multiple fragments
+proposed in §3.3, the rateless EC-based solution achieves
+theoretically optimal storage efficiency (one fragment
+per node), while maintaining the same disjoint fragment
+selection property. Specifically, we use the VRF proof of
+the endorsed node as the sampling seed, hashing it to
+obtain a fragment index in the encoding space. The client
+then performs ECEncode to encode the corresponding
+fragment and sends to the endorsed node. The client
+repeats the process until it contacts sufficient endorsed
+nodes which guarantee data availability. When a storage
+node receives an EC fragment (algorithm 3 line 27-30), it
+applies ECVerify of the verifiable rateless EC to validate
+fragment integrity. It then adds verified fragments to its
+local permanent storage.
+4.2.3
+Storage Verification
+To incentivize storage nodes to store their endorsed
+data, Vault applies a storage verification protocol. Note
+that we assume that the mechanism is only effective
+for rational honest nodes; irrational Byzantine nodes
+may ignore these incentives and discard stored data.
+However, our sampling-based solution (§4.2.2) always
+maintain data availability.
+Specifically, at each blockchain block height, every
+storage node invokes a sample procedure that takes the
+current contract state and the latest block hash as inputs,
+and outputs a sampled (node, data) pair (algorithm 3
+line 32-35). Randomness of the inputs ensure that the
+output (node, data) pair is statically unpredictable. If
+the storage node is sampled, and it is endorsed to store
+the data, it can submit a Prove transaction that includes
+its VRF proof and the stored EC fragment. The smart
+contract(algorithm 1 line 8-17) performs the same sample
+procedure and verifies that the submitting node and
+data are the sampled result. It then validates the VRF
+proof, ensures that the node is endorsed, and checks
+the integrity of the EC fragment. If all checks pass, the
+contract transfers some reward tokens to the submitting
+node. To maximize rewards, a rational honest node will
+maintain storage of all endorsed data fragments.
+4.2.4
+Data Retrieval
+To retrieve a data blob (algorithm 2 line 16-26), a client
+broadcasts a gossip message Query with the data hash to
+all storage nodes. In §5.1,we discuss an optimized design
+that reduces the overhead of this global broadcast. When
+a storage node processes the Query message (algorithm 3
+line 13-17), it searches its local storage to check if it has
+stored an EC fragment of the queried data. Each node
+maintains an in-memory hash map to speed up the
+search process. On a hit, the node responds the EC
+fragment to the client. The client validates the integrity
+of the received fragments. Once it receives sufficient
+correct fragments, it performs ECDecode to reconstruct
+the original data blob.
+4.2.5
+Repair
+When honest nodes permanently fail or leave, Vault
+needs to repair impacted data redundancy to maintain
+data availability. Prior solutions rely on centralized mon-
+itoring and coordination to repair redundancy.
+Being a decentralized storage system, Vault applies
+a different approach to data repair. When the overall
+system size remains relatively stable, Vault relies on
+newly joined nodes to repair lost redundancy due to
+churns. Specifically, after a new node joins the system
+and synchronizes the on-chain state (algorithm 3 line
+1-11), it iterates through all the stored data hashes in
+dataSet. For each data hash, the node performs the same
+VRF-based sampling to check endorsement. If the node
+is endorsed, it requests the EC fragments from other
+storage nodes and reconstruct the original data, identical
+to the client retrieval procedure. Subsequently, the node
+encodes its sampled EC fragment (same as the Store pro-
+cedure), and stores the fragment locally. Our sampling
+mechanism ensures that the newly joined honest nodes
+will restore the required redundancy in each placement
+group with high probability.
+When the system size changes due to node churns,
+Vault updates the public sampling rate p to match this
+change. In §4.3, we detail how storage nodes reconfigure
+their storage when p changes.
+4.3
+System Parameter Configuration
+A critical parameter in Vault is the public sampling rate
+p. p is periodically reconfigured based on the Byzantine
+fault rate f, benign failure rate of rational nodes f ′, EC
+recovery threshold k, and the number of current active
+nodes N. The parameters f, f ′, and k are configured
+statically, and N is derived from the current on-chain
+stakingSet state. §4.4 explains how we derive the exact p
+value. Storage nodes react to changes in p (algorithm 3
+line 20-22). If p decreases when N grows, each node
+reruns VRFGen on its locally stored EC fragments and
+discards fragments for which it is no longer endorsed.
+Conversely, if p increases when the system shrinks, each
+node reruns the bootstrap routine (line 3-11) and stores
+additional endorsed fragments. Note that such reconfig-
+uration only happens when p changes, and our design
+minimizes data transfer during reconfiguration.
+8
+4.4
+Correctness Proof
+We now formally prove that the Vault protocol guar-
+antees data availability. To do so, we derive the target
+sample rate p from the system parameters ( f, f ′, and
+k) and a target (negligible) data loss probability ε. We
+define f ′ as the probability that a rational node fails
+within one time unit. For simplicity, we let N denote
+the minimum number of bootstrapped nodes of all time
+units during a reconfiguration period. This assumption
+means that, when node failures occur, there will be suf-
+ficient new nodes finish bootstrapping before the next
+time unit so that the number of bootstrapped nodes does
+not drop below N. This assumption exempts us from
+cross-time-unit analysis, and we only need to consider
+simultaneous failures within each time unit.
+To simplify the analysis,we will prove data availability
+with the help of Ne, which bounds the minimum number
+of endorsed rational nodes with high probability. We
+present our data availability guarantee as the following
+theorem.
+Theorem 4.1. With a configured Ne, if Vault sets sample
+rate to
+p =
+2Ne
+(1−f)N
+then the probability of data loss ε is bounded with
+ε ≤ε1 +(1−ε1)ε2
+where
+ε1 ≤e−Ne/8
+and
+ε2 =
+Ne
+∑
+i=Ne−k+1
+Ne
+i
+
+(f ′)i(1−f ′)Ne−i
+For example, we choose Ne = 80 as the default endorse-
+ment size in evaluation (§6). With a coding parameter
+k = 32 and f ′ = 0.1, which means each rational node
+has a 10% probability to fail during one day, the bound
+above yields ε ≤4.54×10−5, corresponding to a mean
+time to data loss of more than 2.20 × 104 days (about
+60.3 years). With f = 1
+3 and N = 105, sample rate should
+be set to p = 2.4×10−3.
+Proof. To prove theorem 4.1, we analyze the two events
+that can lead to data loss. The first event (ε1) occurs
+when the number of endorsed rational nodes is smaller
+than Ne. For simplicity, we do not further characterize
+availability in this case and conservatively treat this
+event as data loss. The second event (ε2) occurs when
+enough endorsed rational nodes fail simultaneously so
+that fewer than k rational nodes remain. Therefore, the
+data-loss probability is bounded by
+ε ≤ε1 +(1−ε1)ε2
+We first bound ε1 under sample rate p. For a random
+data hash,each of the (1−f)N rational nodes is endorsed
+independently with probability p. Under a binomial
+model and its Chernoff lower-tail bound, the probability
+that the number of endorsed rational nodes is below Ne
+is
+ε1 = Pr[X < Ne] ≤exp
+
+−(µ−Ne)2
+2µ
+
+,
+X ∼Bin((1−f)N, p), µ = (1−f)Np
+Applying the conservative target (1 −f)Np = 2Ne in
+theorem 4.1, namely setting p such that the expected
+number of endorsed rational nodes is 2Ne, we obtain
+ε1 ≤e−Ne/8
+Finally, for ε2, we assume exactly Ne nodes are en-
+dorsed and ignore any additional endorsed nodes. Then
+ε2 is the probability that more than Ne −k rational nodes
+fail simultaneously, given per-node failure probability
+f ′, which is
+ε2 =
+Ne
+∑
+i=Ne−k+1
+Ne
+i
+
+(f ′)i(1−f ′)Ne−i
+Combining the bounds for ε1 and ε2 yields the bound
+on ε in theorem 4.1.
+5
+Implementation
+This section presents implementation details beyond §4
+that are important to our Vault prototype.
+5.1
+Efficient Placement Group Discovery
+with Distributed Hash Table
+Every store or retrieve operation, including retrieval
+during repair, requires a client or bootstrapping node to
+exchange encoded fragments with all endorsed nodes.
+The naive design in §4 submits a store transaction for
+writes and broadcasts read requests to all nodes via gos-
+sip, then waits for responses. This incurs O(N) communi-
+cation overhead and adds block-propagation latency for
+stores. To scale to hundreds of thousands of nodes, we
+integrate a distributed hash table (DHT)-based discovery
+mechanism.
+DHTs are widely used in peer-to-peer (P2P) systems
+to locate nodes and data. We use Kademlia [34] as the
+underlying protocol. Kademlia places nodes and data in
+a hash space under XOR distance and performs iterative
+lookup to find a target number of nodes closest to a key.
+This yields consistent lookup outcomes across nodes
+and discovers candidates with communication overhead
+logarithmic in network size. However, vanilla Kademlia
+9
+cannot efficiently discover all endorsed nodes because
+they are uniformly distributed over the full hash space.
+To make discovery DHT-friendly, we modify the en-
+dorsement rule. An endorsed node must produce a
+sufficiently small VRF pseudorandom output (§3.3) and
+have an ID with sufficiently small XOR distance to the
+data hash, that is, it must share a sufficiently long prefix
+with the data hash. Thus, endorsements are restricted
+to a subspace near the data hash that DHT lookup can
+explore. To preserve the expected sample size, we scale
+the sampling probability by the inverse subspace ratio.
+If the endorsed subspace covers 1/n of the full hash space,
+the sample rate is multiplied by n.
+We also adapt Kademlia’s lookup semantics. Vanilla
+Kademlia stops after finding a fixed number of nodes
+closest to the target. Under this rule,Byzantine nodes can
+cluster near the target and dominate the result, while
+farther endorsed rational nodes are missed. Instead,
+Vault performs exhaustive lookups over target subspaces
+whose population is unknown. Nodes fully replicate
+contacts of nearby nodes and randomly sample nodes
+from farther distance buckets, as in vanilla Kademlia.
+Once lookup reaches any node in the target subspace,
+that node returns the subspace’s full contact list, in-
+cluding all potentially endorsed nodes. This operation
+resembles Swarm’s neighborhood design [25]; we also
+adopt Swarm-like defenses [6], such as disjoint lookup
+paths, against eclipse attacks.
+Although this DHT-based approach resembles tradi-
+tional P2P storage [24,30] and prior DSN systems [25], a
+key difference is that Vault uses the DHT only for node
+discovery, not data placement. The sampling distribu-
+tion changes from globally uniform to subspace-wise
+uniform, but the node-centric method (§3.3) and its key
+guarantee remain unchanged: rational-node rewards
+are independent of Byzantine-node distribution. Even
+if all Byzantine nodes concentrate in one subspace, ex-
+haustive lookup still discovers rational nodes there, so
+they do not miss endorsements or rewards.
+5.2
+Accelerating Discovery with Multiple
+Placement Groups
+Although Vault can safely use DHT, Byzantine nodes
+may still degrade performance. If adversaries create
+far more nodes than expected in a subspace, verify-
+ing endorsements and transferring fragments to all of
+them becomes slow, destabilizing read and write latency.
+We address this with an additional client-side erasure-
+coding layer, called client encoding; we use encoding for
+the rateless erasure coding in §3. With client encoding,
+a client first encodes an object into multiple blocks, then
+stores each block independently as in §4. For example,
+it can produce 10 blocks where any 8 suffice for recov-
+ery. The client stores all 10 blocks concurrently, runs
+DHT lookup for 10 distinct target hashes, and completes
+storage once any 8 blocks are stored in their placement
+groups. It may then submit a transaction to cancel the
+remaining 2 blocks. Retrieval proceeds similarly without
+on-chain activity. Therefore, an adversary must attack at
+least 3 placement groups simultaneously to delay stor-
+age or retrieval. This spreads adversarial effort, limits
+impact on any single group, and bounds end-to-end
+performance. Concurrent multi-block operations also
+discover and validate more endorsed nodes in parallel,
+further reducing latency.
+Unlike Swarm’s client-side erasure coding, our extra
+coding layer is a performance optimization, not a reli-
+ability mechanism. Because Vault already guarantees
+reliable storage for each encoded block, this layer needs
+no manual repair and adds no storage overhead.
+5.3
+Efficient Repair with Caching
+During bootstrapping,a node fetches encoded fragments
+to reconstruct the data blocks that endorse it. This re-
+quires downloading at least k times the data eventually
+stored, causing substantial network-traffic amplification.
+To reduce this overhead, nodes may temporarily cache
+reconstructed full blocks after bootstrapping. When
+later bootstrapping nodes request fragments for cached
+blocks,a caching node can locally re-encode the required
+fragments and return them directly. Before sending a
+fragment, an endorsed node handshakes with the re-
+quester and provides its endorsement proof. In this
+handshake, a caching node also advertises available
+cached blocks. The requester then provides its own en-
+dorsement proof; the caching node encodes and sends
+the fragment for the requester’s index rather than its
+own. The requester runs ECVerify on the received frag-
+ment and stores it immediately, without downloading
+extra fragments or reconstructing full blocks. We leave
+incentives for rational nodes to provide caching to fu-
+ture work. As we will show in §6, cache-assisted repair
+substantially reduces repair traffic.
+6
+Evaluation
+We evaluate Vault through two complementary meth-
+ods: discrete-event simulation and physical deployment
+on geo-distributed EC2 virtual machines. In simulation,
+we focus on long-term behavior to validate Vault’s data
+availability and repairefficiency. In physical deployment,
+we verify that Vault delivers practical performance, with
+operation latencies comparable to those of existing DSNs.
+Unless otherwise specified, we use a (80,32) rateless era-
+sure code, where recovering the original data requires
+k = 32 fragments, and we set the sampling rate to ensure
+10
+0.0
+0.5
+1.0
+1.5
+2.0
+2.5
+3.0
+Time (second)
+1e8
+0
+20
+40
+60
+80
+Persistent Fragment
+Code
+(80, 32)
+(100, 32)
+Figure 2: Number of fragments stored on alive Vault
+rational nodes over time. The two lines are for different
+rateless code configurations with different redundancy.
+that at least Ne = 80 nodes are endorsed for each data
+block with high probability.3
+We compare Vault against a private Swarm [25] net-
+work, where each data block is replicated within a neigh-
+borhood represented by three randomly chosen nodes.
+We choose Swarm because it is the most resilient prior
+DSN (§2) and exhibits performance characteristics com-
+parable to Vault, as both systems use similar DHT-based
+node discovery, on-chain governance, and client-side
+encoding. We implement external clients for both sys-
+tems. The clients do not participate in the Kademlia
+DHT and instead randomly select gateway nodes for
+store and retrieve operations. Unless otherwise specified,
+both Vault and Swarm encode each data object into 10
+blocks using a (10,8) code at the client side. This is a
+performance optimization in Vault, whereas in Swarm
+it serves as a security measure (§5.2).
+6.1
+Simulations
+We first use discrete-event simulation to evaluate the
+fault-tolerance guarantees and repair overhead of Vault.
+The simulated network contains 100K nodes. Unless
+otherwise specified, the Byzantine fault rate is set to
+f = 1
+3, and the benign failure rate is set to f ′ = 4 per year,
+meaning that the expected number of benign failures
+per year is 4× the number of rational nodes. Rational
+node failures follow a Poisson distribution. We use
+data-object size as the basic unit of repair traffic. We also
+record the total storage capacity occupied by Vault. Each
+simulation is repeated 10 times with different random
+seeds, and we report the average.
+Repair and redundancy over time.
+In the first sim-
+ulation, we run Vault and trace one data block for a
+duration of 10 years. Figure 2 plots the number of frag-
+ments stored on rational nodes over time; the two lines
+3We adoptthe conventionalnotation forerasure coding anddescribe
+the employed coding as (Ne,k) for brevity. The actual coding scheme
+can generate as many fragments as needed, and Ne is the number of
+fragments Vault persists for each data block.
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+Faulty Portion
+0
+50
+100
+Data Lost (%)
+Protocol
+Vault(80, 32)
+Vault(100, 32)
+Vault(120, 32)
+Swarm
+Figure 3: Percentage of lost objects in the presence of
+Byzantine faulty peers. Vault runs with three inner and
+outer code configurations respectively for the simulation.
+correspond to deployments with different target mini-
+mum endorsement counts Ne. The recovery threshold is
+fixed at k = 32, so the data block remains recoverable as
+long as at least 32 fragments survive on rational nodes,
+while larger Ne implies higher storage overhead. The
+number of surviving fragments fluctuates over time due
+to node failures (decreases) and repair (increases). How-
+ever, neither configuration drops below 32 surviving
+fragments, indicating that the block remains recover-
+able. As expected, the higher-redundancy configuration
+maintains a larger safety margin.
+Fault tolerance.
+To evaluate how well Vault tolerates
+adversaries, we simulate a network with various Byzan-
+tine faulty nodes. At beginning, 100 data objects are
+stored into the networks with a (10,8) client encoding.
+A data object is considered permanently lost when any 3
+of its blocks are lost, and a data block is lost when insuf-
+ficient fragments remain on rational nodes (for Vault)
+or when no replicas remain (for Swarm). Figure 3 shows
+the percentage of lost objects over a one-year trace. This
+simulation shows that Swarm does not tolerate strong
+adversaries: it loses all data when fewer than 5% of
+nodes are Byzantine. On the other hand, Vault can toler-
+ate a significant fraction of faulty nodes without losing
+data. The degree of tolerance depends on the rateless
+code parameters k and Ne. Using the default parameters,
+Vault tolerates approximately the target 1/3 Byzantine
+rate, while a more conservative configuration further
+improves tolerance at the cost of additional redundancy.
+Repair traffic.
+We quantify the fragment-repair traf-
+fic generated by Vault and compare it with Swarm’s
+baseline replication approach. Figure 4 shows the total
+repair traffic (in units of data object sizes) incurred in the
+first year of system deployment. As discussed in §5.3,
+Vault nodes can optionally cache full blocks to reduce re-
+pair traffic. We therefore evaluate Vault under different
+cache-expiration times (in hours). As expected, repair
+traffic in both Vault and Swarm increases linearly with
+the number of data objects. Vault incurs higher repair
+11
+10
+0
+10
+1
+10
+2
+10
+3
+10
+4
+Data Object
+10
+3
+10
+6
+Repair Traffic
+Protocol
+Vault0
+Vault6
+Vault12
+Vault24
+Vault48
+Swarm
+2
+4
+6
+8
+Failure Rate (year
+1)
+10
+2
+10
+3
+10
+4
+Repair Traffic
+Protocol
+Vault0
+Vault6
+Vault12
+Vault24
+Vault48
+Swarm
+Figure 4: Repair traffic over increasing number of objects
+and churn rate. The subscript number indicates duration
+in hours until the chunk cache is cleared.
+cost than replication, because constructing a new frag-
+ment requires transmitting k existing fragments. When a
+repair hits the chunk cache, traffic per repaired fragment
+is reduced by a factor of k, making the cost compara-
+ble to replication. Concretely, repair traffic decreases
+by 6× when cache duration is increased to 48 hours.
+This demonstrates that our chunk cache optimization is
+effective.
+Figure 4 also reports total repair traffic in the first year
+as node failure rate increases. In both Vault and the
+replicated baseline, repair traffic grows at a similar rate
+as failures increase, as expected. These results indicate
+that Vault adapts well to changes in average failure rate
+andscales withchurn,since overheadperfailure remains
+roughly constant. As in the previous experiment, longer
+chunk-cache duration further reduces repair traffic. The
+slight drop in repair traffic at high failure rates is due to
+more frequent cache refreshes.
+6.2
+Physical Deployment
+Next, we evaluate Vault using our implementation. We
+deploy 10,000 Vault nodes on Amazon EC2 across five
+AWS zones (us-west,ap-east,eu-central,sa-east,af-south)
+spanning five continents. In each zone, we launch 20
+m5.4xlarge instances, each with 16 vCPUs, 64 GiB mem-
+ory, and up to 10 Gbps network bandwidth, and run
+100 peers per instance. To evaluate store and retrieve
+operations, we launch a client in one of the five regions
+to issue a store operation. After the store completes,
+we immediately launch another client in a randomly
+selected region to issue a retrieve operation using the
+stored hash. The retrieving node performs a sanity check
+to confirm that the data block is correctly recovered.
+Swarm(40, 16)(80, 32)
+(160, 64)
+Coding
+0
+20
+40
+Latency (s)
+(5, 4)
+(10, 8)
+(20, 16)
+Client Coding
+0
+25
+50
+75
+Latency (s)
+Operation
+Swarm - Store
+Swarm - Retrieve
+Vault - Store
+Vault - Retrieve
+Figure 5: Latency of store and retrieve operations in a
+world-wide deployment.
+2000
+4000
+6000
+8000
+10000
+Number of Peers
+0
+20
+40
+60
+Latency (s)
+Operation
+Swarm - Store
+Swarm - Retrieve
+Vault - Store
+Vault - Retrieve
+Figure 6: Latency of store and retrieve operations with
+varying number of nodes.
+Latency Results.
+We measure end-to-end latency for
+storing and retrieving 1 GB of data in each system; re-
+sults are shown in figure 5. With various rateless coding,
+Vault performance remain stable, incurring higher store
+latency and lower retrieve latency, both comparable to
+Swarm. Swarm’s retrieve latency is strongly affected by
+the client-side coding configuration. In contrast, Vault
+maintains relatively stable latency across different cod-
+ing setups.
+Scalability.
+We also evaluate Vault as system size
+increases, that is, as the number of participants grows.
+The scalability results are shown in figure 6. Similar to
+Swarm and prior DHT-based systems, Vault maintains
+near-constant performance across system scales.
+Micro-benchmarks.
+Lastly, we run micro-benchmarks
+to evaluate encoding and decoding performance. In the
+encode
+decode
+repair
+Operation
+0
+5
+10
+15
+Time (second)
+(5, 4)
+(10, 8)
+(15, 12)
+encode
+decode
+repair
+Operation
+0
+5
+10
+15
+Time (second)
+(40, 16)
+(80, 32)
+(120, 48)
+Figure 7: CPU time for clients to encode and decode
+1GB data, and for repairing a fragment on a bootstrap-
+ping node. (Left) different client encoding with (80,32)
+rateless encoding; (right) (10,8) client encoding with
+different rateless encoding.
+12
+first experiment, a single client applies both erasure-
+coding layers to encode 1 GB of data into fragments.
+The client then decodes the generated fragments using
+both coding layers to recover the original data. Finally,
+we configure one peer to generate a fragment from k
+existing fragments. As shown in figure 7, encoding and
+decoding time remains relatively stable across coding
+parameters. This result implies that the latency increase
+in figure 5 is mainly caused by DHT operations rather
+than by data encoding or decoding. Data-block repair
+incurs significantly lower CPU overhead because it uses
+only one coding layer and much less data.
+7
+Related Works
+Distributed Storage Systems.
+As mentioned in §2,
+our work is related to a long line of research and pro-
+duction systems in distributed storage [1, 5, 11, 13, 16,
+17, 20, 32, 45, 53]. Unlike Vault, all those systems are
+centrally managed by a single administrative entity, and
+all participants are assumed to be non-Byzantine. Our
+object store interface is similar to Amazon S3 [45] and
+Google Cloud Storage [20]. Many prior systems deploy a
+centralized service to manage storage metadata [11,17],
+while metadata management is fully decentralized in
+Vault. Dynamo [13] uses consistent hashing [27] to as-
+sign keys to nodes, similar to our DHT-based approach.
+Object-to-server mapping in Ceph [53] is done through
+a distribution function CRUSH [54] which maps each
+object to a placement group based on the object hash.
+Our approach of using rateless erasure code is inspired
+by liquid storage [32]. Other erasure codes such as local
+reconstruction codes [21], regenerating codes [14], and
+traditional MDS codes have also been used in distributed
+storage.
+Peer-to-peer (P2P) Storage.
+Building reliable storage
+systems in a fully decentralized environment has been
+explored extensively [2, 4, 24, 30]. Farsite [2] uses BFT
+replication for directory metadata and CFT replication
+for file data. Membership management is done through
+trusted certificate authorities. Most closely related to
+our work is the deep archival storage in OceanStore [30]
+which stores erasure coded fragments over multiple
+failure domains. Glacier [24] proposes to tolerate large
+scale correlated failures of Byzantine nodes with large
+erasure-coded placement groups. These pioneer P2P
+storage predates web3 and dApps, and do not fully
+recognize the attack vectors targeting modern DSNs.
+Specifically, they assume altruistic non-faulty nodes in-
+stead of rational nodes studied by Vault and other DSNs.
+Thus, the primary focus of Vault, which is how Byzan-
+tine nodes can economically influence the rational nodes,
+is generally beyond their scopes.
+BFT Protocols.
+There exists a long line of research
+on replication protocols that tolerant Byzantine fail-
+ures [10, 18, 39, 56]. These protocols, however, require
+data to be replicated on all participants, sacrificing stor-
+age efficiency. Our peer selection protocol using ver-
+ifiable random function is inspired by Algorand [18]
+and Sleepy Consensus [37]. Our proof-of-stake based
+approach to defend Sybil attacks is similar to the ones
+used in Ethereum [8] and Algorand [18].
+8
+Conclusion
+We presentedVault,a decentralizedstorage networkthat
+simultaneously achieves scalable storage volume, effi-
+cient on-chain footprint, and strong Byzantine fault toler-
+ance. Vault decouples node incentives from placement-
+group composition and applies VRF-based random sam-
+pling for both group formation and rateless erasure
+coding. The design ensures that Byzantine nodes cannot
+influence rational honest node behavior regardless of
+adversarial distribution.
+References
+[1] Google Coldline storage. https://cloud.google
+.com/storage/docs/storage-classes#coldline.
+[2] Atul Adya, William J. Bolosky, Miguel Castro, Ger-
+ald Cermak, Ronnie Chaiken, John R. Douceur,
+Jon Howell, Jacob R. Lorch, Marvin Theimer, and
+Roger P. Wattenhofer. FARSITE: Federated, Avail-
+able, and Reliable Storage for an Incompletely
+Trusted Environment. In 5th Symposium on Op-
+erating Systems Design and Implementation, OSDI ’02,
+Boston, MA, December 2002. USENIX Association.
+[3] Amitanand S. Aiyer, Lorenzo Alvisi, Allen Clement,
+Mike Dahlin, Jean-Philippe Martin, and Carl Porth.
+BAR fault tolerance for cooperative services. In
+Proceedings of the 20th ACM Symposium on Operating
+Systems Principles (SOSP), pages 45–58, Brighton,
+UK, 2005. ACM.
+[4] T. E. Anderson, M. D. Dahlin, J. M. Neefe, D. A.
+Patterson, D. S. Roselli, and R. Y. Wang. Server-
+less Network File Systems. In Proceedings of the
+Fifteenth ACM Symposium on Operating Systems Prin-
+ciples, SOSP ’95, pages 109–126, Copper Mountain,
+Colorado, USA, 1995. Association for Computing
+Machinery.
+[5] Amazon S3 Glacier storage class. https://aws.am
+azon.com/s3/storage-classes/glacier/.
+13
+[6] Ingmar Baumgart and Sebastian Mies. S/kademlia:
+A practicable approach towards secure key-based
+routing. In 2007 International Conference on Parallel
+and Distributed Systems, pages 1–8, 2007.
+[7] Bitget.
+Messari report: Filecoin 2025 q3 status
+survey | bitget news. https://www.bitget.com/n
+ews/detail/12560605068021, 2025.
+[8] Vitalik Buterin. A Next-Generation Smart Contract
+and Decentralized Application Platform. https:
+//ethereum.org/en/whitepaper/, 2014.
+[9] Brad Calder, Ju Wang, Aaron Ogus, Niranjan Ni-
+lakantan, Arild Skjolsvold, Sam McKelvie, Yikang
+Xu, Shashwat Srivastav, Jiesheng Wu, Huseyin
+Simitci, Jaidev Haridas, Chakravarthy Uddaraju,
+Hemal Khatri, Andrew Edwards, Vaman Bedekar,
+Shane Mainali, Rafay Abbasi, Arpit Agarwal, Mian
+Fahim ul Haq, Muhammad Ikram ul Haq, Deepali
+Bhardwaj, Sowmya Dayanand, Anitha Adusumilli,
+Marvin McNett, Sriram Sankaran, Kavitha Mani-
+vannan, and Leonidas Rigas. Windows Azure Stor-
+age: a highly available cloud storage service with
+strong consistency. In Proceedings of the Twenty-Third
+ACM Symposium on Operating Systems Principles,
+SOSP ’11, Cascais, Portugal.
+[10] Miguel Castro and Barbara Liskov. Practical Byzan-
+tine fault tolerance. In Proceedings of Symposium on
+Operating Systems Design and Implementation, vol-
+ume 99, pages 173–186, 1999.
+[11] Fay Chang, Jeffrey Dean, Sanjay Ghemawat, Wil-
+son C. Hsieh, Deborah A. Wallach, Mike Burrows,
+Tushar Chandra, Andrew Fikes, and Robert E. Gru-
+ber. Bigtable: A Distributed Storage System for
+Structured Data. In Proceedings of the 7th Sympo-
+sium on Operating Systems Design and Implementation,
+OSDI ’06, pages 205–218, Seattle, Washington, 2006.
+USENIX Association.
+[12] George
+Danezis, Giacomo
+Giuliari, Elefthe-
+rios Kokoris Kogias, Markus Legner, Jean-Pierre
+Smith, Alberto Sonnino, and Karl Wüst.
+Wal-
+rus: An efficient decentralized storage network.
+https://arxiv.org/abs/2505.05370, 2026.
+[13] Giuseppe DeCandia, Deniz Hastorun, Madan Jam-
+pani,Gunavardhan Kakulapati,AvinashLakshman,
+Alex Pilchin, Swaminathan Sivasubramanian, Peter
+Vosshall, and Werner Vogels. Dynamo: Amazon’s
+Highly Available Key-Value Store. In Proceedings
+of Twenty-First ACM SIGOPS Symposium on Oper-
+ating Systems Principles, SOSP ’07, pages 205–220,
+Stevenson, Washington, USA, 2007. Association for
+Computing Machinery.
+[14] Alexandros G. Dimakis, P. Brighten Godfrey, Yun-
+nan Wu, Martin J. Wainwright, and Kannan Ram-
+chandran. Network coding for distributed storage
+systems. IEEE Transactions on Information Theory,
+56(9):4539–4551, 2010.
+[15] The Motley Fool. What is arweave? https://www.
+fool.com/terms/a/arweave/, 2025.
+[16] DanielFord,François Labelle,Florentina I. Popovici,
+Murray Stokely, Van-Anh Truong, Luiz Barroso,
+Carrie Grimes, and Sean Quinlan. Availability in
+globally distributed storage systems. In Proceedings
+of the 9th USENIX Conference on Operating Systems
+Design and Implementation, OSDI’10, page 61–74,
+USA, 2010. USENIX Association.
+[17] Sanjay Ghemawat, Howard Gobioff, and Shun-Tak
+Leung. The Google File System. In Proceedings of
+the Nineteenth ACM Symposium on Operating Systems
+Principles, SOSP ’03, pages 29–43, Bolton Landing,
+NY, USA, 2003. Association for Computing Machin-
+ery. GFS.
+[18] Yossi Gilad, Rotem Hemo, Silvio Micali, Georgios
+Vlachos, and Nickolai Zeldovich. Algorand: Scal-
+ing byzantine agreements for cryptocurrencies. In
+Proceedings of the 26th ACM Symposium on Operating
+Systems Principles (SOSP), pages 51–68, Shanghai,
+China, 2017. ACM.
+[19] S. Goldberg, L. Reyzin, D. Papadopoulos, and J. Vce-
+lak. Verifiable random functions (VRFs). https:
+//datatracker.ietf.org/doc/html/rfc9381,
+2023.
+[20] Google Cloud Storage. https://cloud.google.c
+om/storage.
+[21] Parikshit Gopalan, Cheng Huang, Huseyin Simitci,
+and Sergey Yekhanin. On the locality of codeword
+symbols. IEEE Transactions on Information Theory,
+58(11):6925–6934, 2012.
+[22] Guy Goren, Andrew Hariri, Timothy D. R. Hartley,
+Ravi Kappiyoor, Alexander Spiegelman, and David
+Zmick. Shelby: Decentralized storage designed to
+serve. https://arxiv.org/abs/2506.19233, 2025.
+[23] Hechuan Guo, Minghui Xu, Jiahao Zhang, Chunchi
+Liu,RajivRanjan,Dongxiao Yu,andXiuzhen Cheng.
+BFT-DSN: A byzantine fault-tolerant decentralized
+storage network. IEEE Transactions on Computers,
+73(5):1300–1312, 2024.
+14
+[24] Andreas Haeberlen and Alan Mislove. Glacier:
+Highly durable, decentralized storage despite mas-
+sive correlated failures. In 2nd Symposium on Net-
+worked Systems Design & Implementation (NSDI 05),
+Boston, MA, May 2005. USENIX Association.
+[25] J.H. Hartman, I. Murdock, and T. Spalink. The
+Swarm scalable storage system. In Proceedings of
+the 19th IEEE International Conference on Distributed
+Computing Systems (ICDCS), pages 74–81, Austin,
+TX, USA, 1999. IEEE Computer Society.
+[26] Maurice P. HerlihyandJeannette M. Wing. Lineariz-
+ability: A Correctness Condition for Concurrent
+Objects. ACM Trans. Program. Lang. Syst., 12(3), July
+1990.
+[27] David Karger, Eric Lehman, Tom Leighton, Rina
+Panigrahy,MatthewLevine,andDanielLewin. Con-
+sistent Hashing and Random Trees: Distributed
+Caching Protocols for Relieving Hot Spots on the
+World Wide Web. In Proceedings of the Twenty-Ninth
+Annual ACM Symposium on Theory of Computing,
+STOC ’97, pages 654–663, El Paso, Texas, USA, 1997.
+Association for Computing Machinery.
+[28] Aggelos Kiayias, Alexander Russell, Bernardo
+David, and Roman Oliynykov. Ouroboros: A prov-
+ably secure proof-of-stake blockchain protocol. In
+Annual international cryptology conference, pages 357–
+388. Springer, 2017.
+[29] M.N. Krohn, M.J. Freedman, and D. Mazieres. On-
+the-fly verification of rateless erasure codes for effi-
+cient content distribution. In Proceedings of the 2004
+IEEE Symposium on Security and Privacy (SP), pages
+226–240, Berkeley, CA, USA, 2004. IEEE Computer
+Society.
+[30] John Kubiatowicz, David Bindel, Yan Chen, Steven
+Czerwinski, Patrick Eaton, Dennis Geels, Ramakr-
+ishna Gummadi, Sean Rhea, Hakim Weatherspoon,
+Westley Weimer, et al. Oceanstore: An architecture
+for global-scale persistent storage. ACM SIGOPS
+Operating Systems Review, 34(5):190–201, 2000.
+[31] Michael Luby. Lt codes. In Proceedings of the 43rd
+Symposium on Foundations of Computer Science, FOCS
+’02, USA, 2002. IEEE Computer Society.
+[32] MichaelLuby,Roberto Padovani,Thomas J. Richard-
+son, Lorenz Minder, and Pooja Aggarwal. Liquid
+Cloud Storage. ACM Trans. Storage, 15(1), February
+2019.
+[33] Loi Luu, Viswesh Narayanan, Chaodong Zheng,
+Kunal Baweja, Seth Gilbert, and Prateek Saxena.
+A secure sharding protocol for open blockchains.
+In Proceedings of the 2016 ACM SIGSAC Conference
+on Computer and Communications Security, CCS ’16,
+page 17–30, New York, NY, USA, 2016. ACM.
+[34] Petar Maymounkov and David Mazières. Kadem-
+lia: A peer-to-peer information system based on
+the XOR metric. In Revised Papers from the First In-
+ternational Workshop on Peer-to-Peer Systems (IPTPS),
+pages 53–65, Cambridge, MA, USA, 2002. Springer.
+[35] S. Micali, M. Rabin, and S. Vadhan.
+Verifiable
+random functions. In Proceedings of the 40th An-
+nual Symposium on Foundations of Computer Science
+(FOCS), pages 120–130, New York, NY, USA, 1999.
+IEEE Computer Society.
+[36] Andrew Miller, Ari Juels, Elaine Shi, Bryan Parno,
+and Jonathan Katz. Permacoin: Repurposing Bit-
+coin work for data preservation. In Proceedings of
+the 2014 IEEE Symposium on Security and Privacy
+(SP), pages 475–490, San Jose, CA, USA, 2014. IEEE
+Computer Society.
+[37] Atsuki Momose and Ling Ren. Constant latency in
+sleepy consensus. In Proceedings of the 2022 ACM
+SIGSAC Conference on Computer and Communications
+Security, CCS ’22, page 2295–2308, New York, NY,
+USA, 2022. Association for Computing Machinery.
+[38] Subramanian Muralidhar, Wyatt Lloyd, Sabyasachi
+Roy, Cory Hill, Ernest Lin, Weiwen Liu, Satadru
+Pan, Shiva Shankar, Viswanath Sivakumar, Linpeng
+Tang, and Sanjeev Kumar. f4: Facebook’s warm
+BLOB storage system.
+In 11th USENIX Sympo-
+sium on Operating Systems Design and Implementation
+(OSDI 14), October 2014.
+[39] Satoshi Nakamoto. Bitcoin: A peer-to-peer elec-
+tronic cash system. https://bitcoin.org/bitcoi
+n.pdf, 2009.
+[40] The
+Arweave
+Project.
+Introducing
+solar:
+An arweave-solana bridge for housing high-
+performance blockchain data on arweave. https:
+//arweave.medium.com/introducing-solar-a
+n-arweave-solana-bridge-for-housing-high-p
+erformance-blockchain-data-on-arweave-229
+a28eaa65d, 2020.
+[41] Yiannis Psaras and David Dias. The InterPlanetary
+file system and the Filecoin network. In Proceedings
+of the 50th Annual IEEE/IFIP International Conference
+on Dependable Systems and Networks Supplemental
+Volume (DSN-S), pages 80–80, Valencia, Spain, 2020.
+IEEE.
+15
+[42] K. V. Rashmi, Nihar B. Shah, Kannan Ramchan-
+dran, and P. Vĳay Kumar. Regenerating codes for
+errors and erasures in distributed storage. In 2012
+IEEE International Symposium on Information Theory
+Proceedings, 2012.
+[43] I. S. Reed and G. Solomon. Polynomial codes over
+certain finite fields. Journal of the Society for Industrial
+and Applied Mathematics, 8(2):300–304, 1960.
+[44] Ribhavmodi. Where blockchain data actually lives
+(ipfs, arweave & the 2026 storage war). https:
+//medium.com/coinmonks/where-blockchain-d
+ata-actually-lives-ipfs-arweave-the-2026-s
+torage-war-4319361f512a, 2026.
+[45] Amazon S3 object storage. https://aws.amazon.c
+om/s3/.
+[46] Binanda Sengupta, Samiran Bag, Sushmita Ruj, and
+Kouichi Sakurai. Retricoin: Bitcoin based on com-
+pact proofs of retrievability. In Proceedings of the 17th
+International Conference on Distributed Computing and
+Networking (ICDCN), Singapore, 2016. ACM.
+[47] Hovav Shacham and Brent Waters. Compact proofs
+of retrievability. In Advances in Cryptology – ASI-
+ACRYPT 2008, pages 90–107, Melbourne, Australia,
+2008. Springer.
+[48] Amin Shokrollahi. Raptor codes. IEEE/ACM Trans.
+Netw., 14(SI), June 2006.
+[49] Srivatsan Sridhar, Onur Ascigil, Navin Keizer,
+François Genon, Sébastien Pierre, Yiannis Psaras,
+Etienne Rivière, and Michał Król. Content censor-
+ship in the InterPlanetary file system. In Proceedings
+of the Network and Distributed System Security Sympo-
+sium (NDSS), San Diego, CA, USA, 2024. Internet
+Society.
+[50] Ion Stoica, Robert Morris, David Karger, M. Frans
+Kaashoek, and Hari Balakrishnan. Chord: A scal-
+able peer-to-peer lookup service for internet ap-
+plications. In Proceedings of the 2001 Conference on
+Applications, Technologies, Architectures, and Protocols
+for Computer Communications (SIGCOMM), pages
+149–160, San Diego, CA, USA, 2001. ACM.
+[51] David Vorick and Luke Champine. Sia: Simple
+decentralized storage. https://sia.tech/white
+paper.pdf, 2014.
+[52] Liang Wang and Jussi Kangasharju. Real-world
+sybil attacks in BitTorrent mainline DHT. In Pro-
+ceedings of the 2012 IEEE Global Communications
+Conference (GLOBECOM), pages 826–832, Anaheim,
+CA, USA, 2012. IEEE.
+[53] Sage Weil,Scott A Brandt,Ethan L Miller,Darrell DE
+Long, and Carlos Maltzahn. Ceph: A scalable, high-
+performance distributed file system. In Proceedings
+of the 7th USENIX Symposium on Operating Systems
+Design and Implementation (OSDI), pages 307–320,
+Seattle, WA, USA, 2006. USENIX Association.
+[54] Sage A. Weil, Scott A. Brandt, Ethan L. Miller, and
+Carlos Maltzahn. Crush: Controlled, scalable, de-
+centralized placement of replicated data. In SC
+’06: Proceedings of the 2006 ACM/IEEE Conference on
+Supercomputing, pages 31–31, 2006.
+[55] Sam Williams, Viktor Diordiiev, Lev Berman, and
+Ivan Uemlianin.
+Arweave: A protocol for eco-
+nomically sustainable information permanence.
+https://www.arweave.org/yellow-paper.pdf,
+2019.
+[56] Maofan Yin, Dahlia Malkhi, Michael K. Reiter,
+Guy Golan Gueta, and Ittai Abraham. HotStuff:
+BFT Consensus with Linearity and Responsiveness.
+In Proceedings of the 2019 ACM Symposium on Prin-
+ciples of Distributed Computing, PODC ’19, pages
+347–356, Toronto ON, Canada, 2019. Association
+for Computing Machinery.
+16

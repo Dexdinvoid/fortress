@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FortressID — The Last Password You'll Ever Need</title>
+  <meta name="description" content="FortressID combines Argon2id encryption, biometric authentication, and real-time breach intelligence to protect every credential you own. Zero-knowledge, military-grade security.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/animations.css">
+  <style>
+    /* ── LANDING PAGE SPECIFIC ── */
+
+    /* Hero */
+    .hero {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: calc(var(--navbar-height) + var(--space-8)) var(--space-4) var(--space-8);
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-inner {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+
+    .hero h1 {
+      font-size: clamp(40px, 8vw, 72px);
+      font-weight: 800;
+      line-height: 1.05;
+      margin: var(--space-3) 0 var(--space-3);
+    }
+
+    .hero-subtitle {
+      font-size: var(--text-lg);
+      font-weight: 300;
+      max-width: 560px;
+      margin: 0 auto var(--space-6);
+      color: var(--text-secondary);
+    }
+
+    .hero-cta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      flex-wrap: wrap;
+    }
+
+    .trust-badges {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-4);
+      margin-top: var(--space-8);
+      flex-wrap: wrap;
+    }
+
+    .trust-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+    }
+
+    .trust-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--border-glow);
+    }
+
+    /* Breach Counter Strip */
+    .breach-strip {
+      background: var(--bg-elevated);
+      border-top: 1px solid var(--border-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: var(--space-8) 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    .breach-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0;
+    }
+
+    .breach-item {
+      text-align: center;
+      padding: var(--space-4) var(--space-6);
+      position: relative;
+    }
+
+    .breach-item:not(:last-child)::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      top: 20%;
+      bottom: 20%;
+      width: 1px;
+      background: var(--border-subtle);
+    }
+
+    .breach-number {
+      font-family: var(--font-mono);
+      font-size: clamp(28px, 4vw, 48px);
+      font-weight: 700;
+      color: var(--accent-bright);
+      display: block;
+      margin-bottom: 8px;
+    }
+
+    .breach-label {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+    }
+
+    /* Feature Grid */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--space-3);
+    }
+
+    .feature-card {
+      padding: var(--space-4);
+    }
+
+    .feature-card h3 {
+      font-size: var(--text-lg);
+      margin: var(--space-2) 0 var(--space-1);
+    }
+
+    .feature-card p {
+      font-size: var(--text-sm);
+      line-height: 1.6;
+    }
+
+    /* Encryption Visual */
+    .encrypt-section {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-8);
+      align-items: center;
+    }
+
+    .encrypt-left h2 {
+      font-size: clamp(28px, 4vw, 40px);
+      margin-bottom: var(--space-3);
+    }
+
+    .encrypt-specs {
+      list-style: none;
+      margin: var(--space-4) 0;
+    }
+
+    .encrypt-specs li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .encrypt-specs li::before {
+      content: '▶';
+      color: var(--accent-bright);
+      font-size: 10px;
+    }
+
+    .flow-diagram {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0;
+    }
+
+    .flow-box {
+      width: 100%;
+      max-width: 320px;
+      padding: 16px 20px;
+      font-size: var(--text-sm);
+      font-family: var(--font-mono);
+      color: var(--accent-bright);
+      text-align: center;
+    }
+
+    .flow-arrow {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 4px 0;
+    }
+
+    .flow-arrow-line {
+      width: 2px;
+      height: 24px;
+      background: linear-gradient(to bottom, var(--accent-primary), var(--accent-bright));
+      position: relative;
+    }
+
+    .flow-arrow-line::after {
+      content: '';
+      position: absolute;
+      bottom: -6px;
+      left: -4px;
+      width: 0;
+      height: 0;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-top: 8px solid var(--accent-bright);
+    }
+
+    .flow-label {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* World Map Section */
+    .map-section-inner {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: var(--space-6);
+      align-items: start;
+    }
+
+    .map-container {
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .map-svg-wrapper {
+      padding: var(--space-3);
+      background: rgba(14, 14, 28, 0.5);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+    }
+
+    .country-rank-list {
+      list-style: none;
+    }
+
+    .country-rank-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .country-rank-num {
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      width: 20px;
+    }
+
+    .country-rank-bar-track {
+      flex: 1;
+      height: 4px;
+      background: rgba(255,255,255,0.06);
+      border-radius: var(--radius-pill);
+      overflow: hidden;
+    }
+
+    .country-rank-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent-primary), var(--accent-bright));
+      border-radius: var(--radius-pill);
+    }
+
+    .ticker-wrapper {
+      overflow: hidden;
+      border-top: 1px solid var(--border-subtle);
+      padding: var(--space-2) 0;
+      margin-top: var(--space-4);
+    }
+
+    .ticker-inner {
+      display: flex;
+      gap: var(--space-8);
+      animation: marquee 30s linear infinite;
+      white-space: nowrap;
+    }
+
+    .ticker-event {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+    }
+
+    .ticker-event .danger { color: var(--danger); }
+
+    /* Password Strength Widget */
+    .strength-widget {
+      background: rgba(14, 14, 28, 0.6);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      padding: var(--space-6);
+    }
+
+    .strength-widget-inner {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-6);
+      align-items: start;
+    }
+
+    .crack-time {
+      font-family: var(--font-mono);
+      font-size: var(--text-xl);
+      font-weight: 700;
+      color: var(--accent-bright);
+      margin: var(--space-2) 0 var(--space-1);
+    }
+
+    .strength-feedback {
+      list-style: none;
+      margin-top: var(--space-3);
+    }
+
+    .strength-feedback li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+      padding: 5px 0;
+    }
+
+    .strength-feedback .check { color: var(--success); }
+    .strength-feedback .cross { color: var(--danger); }
+
+    /* CTA Section */
+    .cta-section {
+      text-align: center;
+      background: radial-gradient(ellipse 600px 400px at 50% 50%, rgba(123, 63, 228, 0.12) 0%, transparent 70%);
+    }
+
+    .cta-section h2 {
+      font-size: clamp(32px, 5vw, 52px);
+      margin-bottom: var(--space-3);
+    }
+
+    .email-capture {
+      display: flex;
+      gap: var(--space-2);
+      max-width: 480px;
+      margin: var(--space-6) auto;
+    }
+
+    .email-capture .input {
+      flex: 1;
+    }
+
+    .trust-micro {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-4);
+      flex-wrap: wrap;
+    }
+
+    .trust-micro-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+    }
+
+    /* Footer */
+    .footer {
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-subtle);
+      padding: var(--space-12) 0 var(--space-4);
+      position: relative;
+      z-index: 1;
+    }
+
+    .footer-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: var(--space-6);
+      margin-bottom: var(--space-8);
+    }
+
+    .footer-col h4 {
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-bottom: var(--space-3);
+      font-family: var(--font-body);
+    }
+
+    .footer-col ul {
+      list-style: none;
+    }
+
+    .footer-col ul li {
+      margin-bottom: 10px;
+    }
+
+    .footer-col ul li a {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      transition: color var(--transition-fast);
+    }
+
+    .footer-col ul li a:hover { color: var(--text-secondary); }
+
+    .footer-bottom {
+      border-top: 1px solid var(--border-subtle);
+      padding-top: var(--space-4);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    .footer-bottom p {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+    }
+
+    .social-links {
+      display: flex;
+      gap: var(--space-2);
+    }
+
+    .social-link {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      color: var(--text-muted);
+      transition: all var(--transition-fast);
+    }
+
+    .social-link:hover {
+      background: rgba(123, 63, 228, 0.15);
+      border-color: var(--border-glow);
+      color: var(--accent-bright);
+    }
+
+    /* Responsive */
+    @media (max-width: 1024px) {
+      .encrypt-section { grid-template-columns: 1fr; }
+      .map-section-inner { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 768px) {
+      .feature-grid { grid-template-columns: 1fr; }
+      .breach-grid { grid-template-columns: 1fr; }
+      .breach-item::after { display: none; }
+      .breach-item { border-bottom: 1px solid var(--border-subtle); }
+      .strength-widget-inner { grid-template-columns: 1fr; }
+      .footer-grid { grid-template-columns: repeat(2, 1fr); }
+      .navbar-nav { display: none; }
+      .hamburger { display: flex; }
+      .email-capture { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container"></div>
+
+  <!-- NAVBAR -->
+  <nav class="navbar" id="navbar">
+    <div class="container">
+      <a href="index.html" class="navbar-brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+        FortressID
+      </a>
+      <ul class="navbar-nav">
+        <li><a href="#features">Features</a></li>
+        <li><a href="#security">Security</a></li>
+        <li><a href="#breach-map">Threat Intel</a></li>
+        <li><a href="vault.html">Dashboard</a></li>
+      </ul>
+      <div class="navbar-actions">
+        <a href="auth.html" class="btn btn-ghost btn-sm">Log In</a>
+        <a href="auth.html" class="btn btn-primary btn-sm">Get Started</a>
+        <button class="hamburger" id="hamburger" aria-label="Menu">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- HERO -->
+  <section class="hero" id="home">
+    <div class="hero-inner">
+      <div class="badge animate-enter" id="hero-badge">
+        🔒 Military-Grade Encryption · Zero-Knowledge · FIDO2 Certified
+      </div>
+
+      <h1 class="animate-enter delay-1" id="hero-title">
+        The Last Password<br>
+        <span class="gradient-text">You'll Ever Need</span>
+      </h1>
+
+      <p class="hero-subtitle animate-enter delay-2">
+        FortressID combines Argon2id encryption, biometric authentication, and 
+        real-time breach intelligence to protect every credential you own.
+      </p>
+
+      <div class="hero-cta animate-enter delay-3">
+        <a href="auth.html" class="btn btn-primary btn-lg" id="hero-start">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Start Free
+        </a>
+        <a href="#strength-widget" class="btn btn-ghost btn-lg" id="hero-demo">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+          Try Demo
+        </a>
+      </div>
+
+      <div class="trust-badges animate-enter delay-4">
+        <div class="trust-item">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          WebAuthn FIDO2
+        </div>
+        <div class="trust-dot"></div>
+        <div class="trust-item">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Argon2id Hashing
+        </div>
+        <div class="trust-dot"></div>
+        <div class="trust-item">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><eye d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          Zero-Knowledge
+        </div>
+        <div class="trust-dot"></div>
+        <div class="trust-item">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+          SOC 2 Compliant
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BREACH COUNTER STRIP -->
+  <section class="breach-strip">
+    <div class="container">
+      <div class="breach-grid">
+        <div class="breach-item animate-enter">
+          <div class="flex-center gap-2 mb-2">
+            <span class="live-dot">LIVE</span>
+          </div>
+          <span class="breach-number" data-counter="1547293" data-prefix="" id="counter-1">0</span>
+          <p class="breach-label">Passwords compromised today</p>
+        </div>
+        <div class="breach-item animate-enter delay-1">
+          <span class="breach-number" data-counter="685" data-suffix="%" id="counter-2">0%</span>
+          <p class="breach-label">Using weak passwords globally</p>
+        </div>
+        <div class="breach-item animate-enter delay-2">
+          <span class="breach-number" data-counter="102" data-suffix="B" id="counter-3">0B</span>
+          <p class="breach-label">Total records exposed this year</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURE GRID -->
+  <section class="section" id="features">
+    <div class="container">
+      <div class="section-header animate-enter">
+        <div class="badge mb-4" style="margin:0 auto var(--space-3)">Platform Features</div>
+        <h2>Everything Security Demands</h2>
+        <p>A complete suite of enterprise-grade protection tools, built for individuals and teams alike.</p>
+      </div>
+
+      <div class="feature-grid">
+        <div class="glass-card feature-card animate-enter delay-1">
+          <div class="icon-circle">🔐</div>
+          <h3>Zero-Knowledge Architecture</h3>
+          <p>Your data encrypted client-side before it ever leaves your device. We never see your passwords — ever.</p>
+        </div>
+        <div class="glass-card feature-card animate-enter delay-2">
+          <div class="icon-circle">🧬</div>
+          <h3>Biometric Authentication</h3>
+          <p>Face ID, Touch ID, Windows Hello. Phishing-resistant WebAuthn/FIDO2 standard with no shared secrets.</p>
+        </div>
+        <div class="glass-card feature-card animate-enter delay-3">
+          <div class="icon-circle">📡</div>
+          <h3>Real-Time Threat Intel</h3>
+          <p>Live global breach monitoring via HaveIBeenPwned + CERT/CC feeds. Instant alerts when you're at risk.</p>
+        </div>
+        <div class="glass-card feature-card animate-enter delay-1">
+          <div class="icon-circle">🔗</div>
+          <h3>Blockchain Backup</h3>
+          <p>Decentralized IPFS vault backup with Ethereum smart contract indexing. Your data, forever accessible.</p>
+        </div>
+        <div class="glass-card feature-card animate-enter delay-2">
+          <div class="icon-circle">🧠</div>
+          <h3>AI Strength Analysis</h3>
+          <p>zxcvbn pattern matching estimates real-world cracking times instantly. Smarter than character counting.</p>
+        </div>
+        <div class="glass-card feature-card animate-enter delay-3">
+          <div class="icon-circle">🌐</div>
+          <h3>Browser Native</h3>
+          <p>Chrome, Firefox, Safari, Edge — Manifest V3 extension with intelligent autofill and form detection.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENCRYPTION SECTION -->
+  <section class="section" id="security">
+    <div class="container">
+      <div class="encrypt-section">
+        <div class="encrypt-left animate-enter">
+          <div class="badge mb-4">Encrypt Architecture</div>
+          <h2>End-to-End Encrypted,<br>Always</h2>
+          <p class="mt-3">Every credential is encrypted on your device before transmission using Argon2id key derivation and AES-256-GCM encryption. Our servers store only ciphertext — mathematically impossible to reverse without your keys.</p>
+
+          <ul class="encrypt-specs mt-4">
+            <li><span class="text-mono text-accent">Memory Cost</span>&nbsp;64 MB (65,536 KB)</li>
+            <li><span class="text-mono text-accent">Time Cost</span>&nbsp;3 iterations</li>
+            <li><span class="text-mono text-accent">Hash Length</span>&nbsp;32 bytes output</li>
+            <li><span class="text-mono text-accent">Cipher</span>&nbsp;AES-256-GCM authenticated</li>
+            <li><span class="text-mono text-accent">KDF</span>&nbsp;Argon2id (OWASP 2025)</li>
+          </ul>
+
+          <a href="auth.html" class="btn btn-ghost mt-4">View Technical Spec</a>
+        </div>
+
+        <div class="animate-enter delay-2">
+          <div class="flow-diagram">
+            <div class="glass-card-static flow-box">
+              🖱️ User Password + 🧬 Biometric + 🔢 PIN
+            </div>
+            <div class="flow-arrow">
+              <div class="flow-arrow-line"></div>
+            </div>
+            <div class="glass-card-static flow-box" style="border-color: rgba(123,63,228,0.3);">
+              🔑 Argon2id Key Derivation
+              <div class="flow-label">64MB · 3 Iterations · 32-byte output</div>
+            </div>
+            <div class="flow-arrow">
+              <div class="flow-arrow-line"></div>
+            </div>
+            <div class="glass-card-static flow-box" style="border-color: rgba(155,92,246,0.4);">
+              🔒 AES-256-GCM Encryption
+              <div class="flow-label">Authenticated · Tamper-proof</div>
+            </div>
+            <div class="flow-arrow">
+              <div class="flow-arrow-line"></div>
+            </div>
+            <div class="glass-card-static flow-box" style="background: rgba(76,29,149,0.15); border-color: rgba(123,63,228,0.5);">
+              🌐 Zero-Knowledge Server
+              <div class="flow-label">Encrypted ciphertext only — never plaintext</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- WORLD MAP / BREACH MAP -->
+  <section class="section" id="breach-map">
+    <div class="container">
+      <div class="section-header animate-enter">
+        <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:12px;">
+          <div class="badge">Threat Intelligence</div>
+          <span class="live-dot">Updated in real-time</span>
+        </div>
+        <h2>Global Breach Intelligence</h2>
+        <p>Monitor active cyber threats across 195 countries with live intelligence feeds.</p>
+      </div>
+
+      <div class="map-section-inner animate-enter">
+        <div>
+          <div class="map-svg-wrapper">
+            <!-- Stylized World Map SVG -->
+            <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;">
+              <defs>
+                <radialGradient id="mapGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="rgba(123,63,228,0.15)"/>
+                  <stop offset="100%" stop-color="transparent"/>
+                </radialGradient>
+              </defs>
+              <rect width="1000" height="500" fill="rgba(8,8,15,0.5)" rx="8"/>
+              <rect width="1000" height="500" fill="url(#mapGlow)"/>
+
+              <!-- North America -->
+              <path d="M 80 60 L 280 60 L 300 140 L 260 220 L 200 260 L 150 240 L 100 180 L 70 120 Z" fill="rgba(239,68,68,0.75)" stroke="rgba(239,68,68,0.3)" stroke-width="1" opacity="0.9"/>
+              <!-- Mexico/Central America -->
+              <path d="M 150 260 L 200 260 L 210 310 L 180 340 L 150 320 Z" fill="rgba(123,63,228,0.6)" stroke="rgba(123,63,228,0.3)" stroke-width="1"/>
+              <!-- South America -->
+              <path d="M 170 360 L 280 340 L 310 420 L 280 470 L 200 480 L 160 440 L 160 400 Z" fill="rgba(123,63,228,0.5)" stroke="rgba(123,63,228,0.3)" stroke-width="1"/>
+              <!-- Greenland -->
+              <path d="M 280 20 L 360 10 L 380 60 L 340 90 L 290 70 Z" fill="rgba(123,63,228,0.2)" stroke="rgba(123,63,228,0.15)" stroke-width="1"/>
+              <!-- Western Europe -->
+              <path d="M 380 70 L 480 60 L 490 130 L 460 180 L 420 170 L 390 140 Z" fill="rgba(245,158,11,0.7)" stroke="rgba(245,158,11,0.3)" stroke-width="1"/>
+              <!-- UK/Ireland -->
+              <path d="M 350 80 L 380 70 L 390 100 L 370 120 L 345 105 Z" fill="rgba(245,158,11,0.5)" stroke="rgba(245,158,11,0.2)" stroke-width="1"/>
+              <!-- Scandinavia -->
+              <path d="M 440 30 L 500 20 L 510 80 L 480 95 L 450 75 Z" fill="rgba(123,63,228,0.4)" stroke="rgba(123,63,228,0.2)" stroke-width="1"/>
+              <!-- Eastern Europe -->
+              <path d="M 480 60 L 580 50 L 590 130 L 560 170 L 500 160 L 490 130 Z" fill="rgba(123,63,228,0.45)" stroke="rgba(123,63,228,0.2)" stroke-width="1"/>
+              <!-- Russia -->
+              <path d="M 540 20 L 900 10 L 870 120 L 720 160 L 600 130 L 580 50 Z" fill="rgba(123,63,228,0.35)" stroke="rgba(123,63,228,0.2)" stroke-width="1"/>
+              <!-- Middle East -->
+              <path d="M 520 160 L 640 150 L 650 240 L 590 260 L 540 240 L 520 200 Z" fill="rgba(123,63,228,0.5)" stroke="rgba(123,63,228,0.2)" stroke-width="1"/>
+              <!-- Africa -->
+              <path d="M 400 190 L 560 180 L 570 380 L 500 420 L 400 410 L 370 300 Z" fill="rgba(123,63,228,0.35)" stroke="rgba(123,63,228,0.2)" stroke-width="1"/>
+              <!-- South Africa -->
+              <path d="M 430 380 L 530 380 L 520 430 L 470 450 L 420 430 Z" fill="rgba(123,63,228,0.25)" stroke="rgba(123,63,228,0.15)" stroke-width="1"/>
+              <!-- India -->
+              <path d="M 640 160 L 700 150 L 720 230 L 680 280 L 640 260 L 630 200 Z" fill="rgba(239,68,68,0.65)" stroke="rgba(239,68,68,0.3)" stroke-width="1"/>
+              <!-- China -->
+              <path d="M 700 80 L 850 60 L 870 160 L 820 190 L 730 200 L 700 150 Z" fill="rgba(239,68,68,0.8)" stroke="rgba(239,68,68,0.4)" stroke-width="1" opacity="0.9"/>
+              <!-- SE Asia -->
+              <path d="M 760 200 L 830 190 L 840 260 L 800 290 L 760 270 Z" fill="rgba(123,63,228,0.5)" stroke="rgba(123,63,228,0.2)" stroke-width="1"/>
+              <!-- Japan/Korea -->
+              <path d="M 860 90 L 910 80 L 920 130 L 880 150 L 855 125 Z" fill="rgba(245,158,11,0.75)" stroke="rgba(245,158,11,0.3)" stroke-width="1"/>
+              <!-- Indonesia/Australia area -->
+              <path d="M 760 300 L 900 280 L 950 380 L 880 440 L 790 430 L 750 360 Z" fill="rgba(123,63,228,0.3)" stroke="rgba(123,63,228,0.15)" stroke-width="1"/>
+              <!-- New Zealand -->
+              <path d="M 940 400 L 970 390 L 975 430 L 950 445 L 935 425 Z" fill="rgba(123,63,228,0.2)" stroke="rgba(123,63,228,0.1)" stroke-width="1"/>
+
+              <!-- Dot overlay for cities -->
+              <circle cx="250" cy="130" r="4" fill="rgba(239,68,68,0.9)" opacity="0.9">
+                <animate attributeName="r" values="3;6;3" dur="2s" repeatCount="indefinite"/>
+                <animate attributeName="opacity" values="0.9;0.3;0.9" dur="2s" repeatCount="indefinite"/>
+              </circle>
+              <circle cx="430" cy="100" r="3" fill="rgba(245,158,11,0.9)">
+                <animate attributeName="r" values="2;5;2" dur="2.5s" repeatCount="indefinite"/>
+              </circle>
+              <circle cx="670" cy="200" r="5" fill="rgba(239,68,68,0.9)">
+                <animate attributeName="r" values="4;7;4" dur="1.8s" repeatCount="indefinite"/>
+                <animate attributeName="opacity" values="0.9;0.2;0.9" dur="1.8s" repeatCount="indefinite"/>
+              </circle>
+              <circle cx="765" cy="120" r="4" fill="rgba(239,68,68,0.9)">
+                <animate attributeName="r" values="3;6;3" dur="2.2s" repeatCount="indefinite"/>
+              </circle>
+              <circle cx="540" cy="200" r="3" fill="rgba(245,158,11,0.8)">
+                <animate attributeName="r" values="2;5;2" dur="3s" repeatCount="indefinite"/>
+              </circle>
+            </svg>
+
+            <!-- Legend -->
+            <div style="display:flex;align-items:center;gap:16px;padding:8px 4px 0;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)">
+                <span style="width:12px;height:12px;background:rgba(239,68,68,0.75);border-radius:2px;display:inline-block"></span> Critical
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)">
+                <span style="width:12px;height:12px;background:rgba(245,158,11,0.7);border-radius:2px;display:inline-block"></span> High
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)">
+                <span style="width:12px;height:12px;background:rgba(123,63,228,0.5);border-radius:2px;display:inline-block"></span> Medium
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)">
+                <span style="width:12px;height:12px;background:rgba(123,63,228,0.2);border-radius:2px;display:inline-block"></span> Low
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sidebar Rankings -->
+        <div class="glass-card-static" style="padding: var(--space-4);">
+          <h3 style="font-size:var(--text-base);margin-bottom:var(--space-3);">Top Affected Regions</h3>
+          <ul class="country-rank-list">
+            <li class="country-rank-item">
+              <span class="country-rank-num">01</span>
+              <span style="flex:1;font-size:var(--text-sm)">🇨🇳 China</span>
+              <span class="country-rank-bar-track"><span class="country-rank-bar-fill" style="width:92%"></span></span>
+              <span style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--danger);width:36px;text-align:right">92%</span>
+            </li>
+            <li class="country-rank-item">
+              <span class="country-rank-num">02</span>
+              <span style="flex:1;font-size:var(--text-sm)">🇺🇸 United States</span>
+              <span class="country-rank-bar-track"><span class="country-rank-bar-fill" style="width:88%"></span></span>
+              <span style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--danger);width:36px;text-align:right">88%</span>
+            </li>
+            <li class="country-rank-item">
+              <span class="country-rank-num">03</span>
+              <span style="flex:1;font-size:var(--text-sm)">🇮🇳 India</span>
+              <span class="country-rank-bar-track"><span class="country-rank-bar-fill" style="width:76%"></span></span>
+              <span style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--warning);width:36px;text-align:right">76%</span>
+            </li>
+            <li class="country-rank-item">
+              <span class="country-rank-num">04</span>
+              <span style="flex:1;font-size:var(--text-sm)">🇷🇺 Russia</span>
+              <span class="country-rank-bar-track"><span class="country-rank-bar-fill" style="width:68%"></span></span>
+              <span style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--warning);width:36px;text-align:right">68%</span>
+            </li>
+            <li class="country-rank-item">
+              <span class="country-rank-num">05</span>
+              <span style="flex:1;font-size:var(--text-sm)">🇧🇷 Brazil</span>
+              <span class="country-rank-bar-track"><span class="country-rank-bar-fill" style="width:54%"></span></span>
+              <span style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--warning);width:36px;text-align:right">54%</span>
+            </li>
+          </ul>
+
+          <div style="margin-top:var(--space-4);padding-top:var(--space-3);border-top:1px solid var(--border-subtle)">
+            <p style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:8px;">Attack Vectors Today</p>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                  <span style="font-size:var(--text-xs);color:var(--text-secondary)">Credential Stuffing</span>
+                  <span style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--accent-bright)">43%</span>
+                </div>
+                <div class="progress-bar"><div class="progress-fill" style="width:43%"></div></div>
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                  <span style="font-size:var(--text-xs);color:var(--text-secondary)">Phishing</span>
+                  <span style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--accent-bright)">31%</span>
+                </div>
+                <div class="progress-bar"><div class="progress-fill" style="width:31%"></div></div>
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                  <span style="font-size:var(--text-xs);color:var(--text-secondary)">Brute Force</span>
+                  <span style="font-size:var(--text-xs);font-family:var(--font-mono);color:var(--accent-bright)">18%</span>
+                </div>
+                <div class="progress-bar"><div class="progress-fill" style="width:18%"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Breach Event Ticker -->
+      <div class="ticker-wrapper mt-4 animate-enter" style="background:rgba(14,14,28,0.5);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 0;">
+        <div class="ticker-inner">
+          <div class="ticker-event"><span class="danger">⚠</span> 12:41:03 — LinkedIn credential dump detected · 2.3M accounts</div>
+          <div class="ticker-event"><span class="danger">⚠</span> 12:39:17 — RockYou2024 variant active in EU region</div>
+          <div class="ticker-event"><span class="danger">⚠</span> 12:37:44 — Banking sector targeted: JPMorgan phishing wave</div>
+          <div class="ticker-event"><span class="danger">⚠</span> 12:35:22 — Dark web paste: 450K Gmail addresses</div>
+          <div class="ticker-event"><span class="danger">⚠</span> 12:33:09 — Healthcare breach: Ascension Health 1.1M records</div>
+          <!-- Duplicate for seamless loop -->
+          <div class="ticker-event"><span class="danger">⚠</span> 12:41:03 — LinkedIn credential dump detected · 2.3M accounts</div>
+          <div class="ticker-event"><span class="danger">⚠</span> 12:39:17 — RockYou2024 variant active in EU region</div>
+          <div class="ticker-event"><span class="danger">⚠</span> 12:37:44 — Banking sector targeted: JPMorgan phishing wave</div>
+          <div class="ticker-event"><span class="danger">⚠</span> 12:35:22 — Dark web paste: 450K Gmail addresses</div>
+          <div class="ticker-event"><span class="danger">⚠</span> 12:33:09 — Healthcare breach: Ascension Health 1.1M records</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PASSWORD STRENGTH WIDGET -->
+  <section class="section-sm section" id="strength-widget">
+    <div class="container">
+      <div class="section-header animate-enter">
+        <div class="badge mb-4" style="margin:0 auto var(--space-3)">Try It Live</div>
+        <h2>Test Your Password Strength</h2>
+        <p>Our AI-powered engine estimates real-world cracking time, not just character counts.</p>
+      </div>
+
+      <div class="strength-widget animate-enter delay-1">
+        <div class="strength-widget-inner">
+          <div>
+            <div class="input-wrapper" style="margin-bottom:16px;">
+              <input type="password" id="strength-input" class="input" placeholder="Try typing a password..." style="font-size:var(--text-base);height:56px;" autocomplete="off">
+              <span class="input-icon" id="toggle-strength-vis" title="Show/hide">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </span>
+            </div>
+
+            <div class="strength-track mb-2" id="strength-bar">
+              <div class="strength-segment" id="seg-0"></div>
+              <div class="strength-segment" id="seg-1"></div>
+              <div class="strength-segment" id="seg-2"></div>
+              <div class="strength-segment" id="seg-3"></div>
+              <div class="strength-segment" id="seg-4"></div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span id="strength-label" style="font-size:var(--text-sm);color:var(--text-muted)">Enter a password to analyze</span>
+              <span id="strength-score-badge"></span>
+            </div>
+
+            <p class="crack-time" id="crack-time">—</p>
+            <p style="font-size:var(--text-xs);color:var(--text-muted)">estimated crack time</p>
+          </div>
+
+          <div>
+            <h3 style="font-size:var(--text-base);margin-bottom:var(--space-2);">Security Analysis</h3>
+            <ul class="strength-feedback" id="strength-feedback">
+              <li><span class="cross">✕</span> Enter a password to see analysis</li>
+            </ul>
+            <div style="margin-top:var(--space-4);padding:var(--space-3);background:rgba(123,63,228,0.06);border-radius:var(--radius-md);border:1px solid var(--border-subtle);">
+              <p style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:4px;">Ideal Password Pattern</p>
+              <p style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--accent-bright)">16+ chars · Upper+Lower+Num+Symbol · No patterns</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA SECTION -->
+  <section class="section cta-section">
+    <div class="container">
+      <div class="animate-enter" style="max-width:640px;margin:0 auto;">
+        <div class="badge mb-4" style="margin:0 auto var(--space-3)">Get Started Today</div>
+        <h2>Secure Every Password.<br>Starting Today.</h2>
+        <p style="font-size:var(--text-lg);margin-top:var(--space-3);">Join 2.4 million users who trust FortressID with their digital identity.</p>
+
+        <form class="email-capture" id="email-form" onsubmit="handleEmailSubmit(event)">
+          <input type="email" class="input" id="cta-email" placeholder="your@email.com" required>
+          <button type="submit" class="btn btn-primary" id="cta-submit">Get Started Free</button>
+        </form>
+
+        <div class="trust-micro">
+          <div class="trust-micro-item">✅ SOC 2 Type II</div>
+          <div class="trust-micro-item">🔐 FIDO2 Certified</div>
+          <div class="trust-micro-item">🇪🇺 GDPR Compliant</div>
+          <div class="trust-micro-item">🆓 Free Forever Plan</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <div class="navbar-brand" style="margin-bottom:12px">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            FortressID
+          </div>
+          <p style="font-size:var(--text-sm);color:var(--text-muted);">The last password manager you'll ever need. Zero-knowledge, military-grade encryption.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Product</h4>
+          <ul>
+            <li><a href="vault.html">Vault Dashboard</a></li>
+            <li><a href="threats.html">Threat Intelligence</a></li>
+            <li><a href="health.html">Password Health</a></li>
+            <li><a href="auth.html">2FA Setup</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Security</h4>
+          <ul>
+            <li><a href="#">Encryption Docs</a></li>
+            <li><a href="#">Security Audit</a></li>
+            <li><a href="#">Bug Bounty</a></li>
+            <li><a href="#">Compliance</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Company</h4>
+          <ul>
+            <li><a href="#">About</a></li>
+            <li><a href="#">Blog</a></li>
+            <li><a href="#">Careers</a></li>
+            <li><a href="#">Privacy Policy</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p>© 2026 FortressID, Inc. All rights reserved.</p>
+        <div class="social-links">
+          <a href="#" class="social-link">𝕏</a>
+          <a href="#" class="social-link">in</a>
+          <a href="#" class="social-link">gh</a>
+          <a href="#" class="social-link">📧</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/nav.js"></script>
+  <script src="js/counters.js"></script>
+  <script src="js/strength.js"></script>
+  <script>
+    function handleEmailSubmit(e) {
+      e.preventDefault();
+      const btn = document.getElementById('cta-submit');
+      const email = document.getElementById('cta-email').value;
+      btn.classList.add('loading');
+      btn.textContent = '';
+      setTimeout(() => {
+        btn.classList.remove('loading');
+        btn.textContent = '✓ Check Your Email!';
+        btn.style.background = 'linear-gradient(135deg, #10B981, #059669)';
+        showToast('🎉 Welcome! Check your inbox to verify your account.');
+      }, 1500);
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.innerHTML = `<span class="toast-icon">${type === 'success' ? '✓' : '⚠'}</span><span>${message}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => toast.remove(), 3200);
+    }
+
+    window.showToast = showToast;
+  </script>
+</body>
+</html>

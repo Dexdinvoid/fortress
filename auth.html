@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FortressID — Secure Login & Registration</title>
+  <meta name="description" content="Sign in to your FortressID vault or create an account with military-grade security and biometric authentication.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/animations.css">
+  <style>
+    /* ── AUTH PAGE SPECIFIC ── */
+    body { overflow: hidden; }
+
+    @media (max-width: 768px) { body { overflow-y: auto; } }
+
+    .auth-page {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-4);
+      position: relative;
+    }
+
+    /* Split layout on desktop */
+    .auth-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+      max-width: 960px;
+      min-height: 600px;
+      border-radius: var(--radius-xl);
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 32px 80px rgba(0,0,0,0.5);
+    }
+
+    .auth-left {
+      background: linear-gradient(135deg, rgba(76,29,149,0.4) 0%, rgba(123,63,228,0.15) 100%);
+      padding: var(--space-8);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .auth-left::before {
+      content: '';
+      position: absolute;
+      top: -100px; right: -100px;
+      width: 400px; height: 400px;
+      background: radial-gradient(circle, rgba(123,63,228,0.3) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .auth-left-content {
+      position: relative;
+      z-index: 1;
+    }
+
+    .auth-left h2 {
+      font-size: clamp(24px, 3vw, 36px);
+      margin: var(--space-4) 0 var(--space-3);
+    }
+
+    .auth-feature-list {
+      list-style: none;
+      margin-top: var(--space-4);
+    }
+
+    .auth-feature-list li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    .auth-feature-list li:last-child { border-bottom: none; }
+
+    .auth-feature-icon {
+      width: 32px;
+      height: 32px;
+      background: rgba(123,63,228,0.2);
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .auth-right {
+      background: var(--bg-surface);
+      padding: var(--space-8);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    /* Tab switcher */
+    .auth-tabs {
+      display: flex;
+      gap: 4px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 4px;
+      margin-bottom: var(--space-6);
+    }
+
+    .auth-tab {
+      flex: 1;
+      padding: 8px;
+      border-radius: 8px;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      font-family: var(--font-body);
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      transition: all var(--transition-base);
+      text-align: center;
+    }
+
+    .auth-tab.active {
+      background: linear-gradient(135deg, var(--accent-primary), var(--accent-bright));
+      color: #fff;
+      box-shadow: 0 2px 12px rgba(123,63,228,0.4);
+    }
+
+    /* Form panels */
+    .auth-form-panel { display: none; }
+    .auth-form-panel.active { display: block; }
+
+    .auth-step {
+      animation: slideUp 0.3s ease;
+    }
+
+    /* 2FA Code Input */
+    .code-inputs {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      margin: var(--space-4) 0;
+    }
+
+    .code-input {
+      width: 48px;
+      height: 56px;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: var(--text-xl);
+      font-weight: 700;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      color: var(--text-primary);
+      transition: border-color var(--transition-base), box-shadow var(--transition-base);
+      outline: none;
+    }
+
+    .code-input:focus {
+      border-color: var(--accent-bright);
+      box-shadow: 0 0 0 3px rgba(123,63,228,0.2);
+    }
+
+    /* QR Code & Backup codes */
+    .qr-placeholder {
+      width: 160px;
+      height: 160px;
+      margin: 0 auto;
+      background: repeating-conic-gradient(#000 0%, #000 25%, transparent 0, transparent 50%) 0 0/12px 12px,
+                  repeating-conic-gradient(rgba(123,63,228,0.4) 0%, rgba(123,63,228,0.4) 25%, rgba(14,14,28,0.8) 0, rgba(14,14,28,0.8) 50%) 6px 6px/12px 12px;
+      border: 2px solid var(--border-glow);
+      border-radius: var(--radius-md);
+      position: relative;
+    }
+
+    .qr-corner {
+      position: absolute;
+      width: 36px;
+      height: 36px;
+      border: 3px solid var(--accent-bright);
+    }
+
+    .qr-corner-tl { top: 8px; left: 8px; border-right: none; border-bottom: none; }
+    .qr-corner-tr { top: 8px; right: 8px; border-left: none; border-bottom: none; }
+    .qr-corner-bl { bottom: 8px; left: 8px; border-right: none; border-top: none; }
+
+    .backup-codes {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: var(--space-3) 0;
+    }
+
+    .backup-code {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    /* Biometric Overlay */
+    #biometric-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.8);
+      backdrop-filter: blur(20px);
+      z-index: 5000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #biometric-overlay.hidden { display: none; }
+
+    .biometric-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-glow);
+      border-radius: var(--radius-xl);
+      padding: var(--space-8);
+      text-align: center;
+      max-width: 360px;
+      width: 100%;
+      animation: modalIn 0.3s ease;
+    }
+
+    .biometric-icon-wrapper {
+      position: relative;
+      width: 100px;
+      height: 100px;
+      margin: 0 auto var(--space-4);
+    }
+
+    .biometric-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid var(--accent-bright);
+      animation: pulseRing 1.5s ease-out infinite;
+    }
+
+    .biometric-ring:nth-child(2) { animation-delay: 0.5s; }
+    .biometric-ring:nth-child(3) { animation-delay: 1s; }
+
+    .biometric-icon {
+      position: relative;
+      z-index: 1;
+      width: 100px;
+      height: 100px;
+      background: rgba(123,63,228,0.2);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 44px;
+    }
+
+    /* Auth page responsive */
+    @media (max-width: 768px) {
+      .auth-split {
+        grid-template-columns: 1fr;
+        max-width: 480px;
+      }
+      .auth-left { display: none; }
+      .auth-right { padding: var(--space-6) var(--space-4); }
+      body { overflow-y: auto; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Toast -->
+  <div id="toast-container"></div>
+
+  <!-- Biometric Overlay -->
+  <div id="biometric-overlay" class="hidden">
+    <div class="biometric-card">
+      <div class="biometric-icon-wrapper">
+        <div class="biometric-ring"></div>
+        <div class="biometric-ring"></div>
+        <div class="biometric-ring"></div>
+        <div class="biometric-icon" id="bio-icon">🖐️</div>
+      </div>
+      <h3 style="margin-bottom:8px;">Windows Hello Verification</h3>
+      <p style="font-size:var(--text-sm);" id="bio-subtitle">Touch the fingerprint sensor or look at the camera</p>
+      <div style="margin-top:var(--space-4);display:flex;flex-direction:column;gap:12px;">
+        <button class="btn btn-primary w-full" id="bio-confirm">🖐️ Verify with Windows Hello</button>
+        <button class="btn btn-ghost" id="bio-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="auth-page page-enter">
+    <div style="position:absolute;top:20px;left:20px;">
+      <a href="index.html" class="navbar-brand" style="font-family:var(--font-display);font-weight:700;color:var(--text-primary);text-decoration:none;display:flex;align-items:center;gap:8px;font-size:var(--text-base);">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        FortressID
+      </a>
+    </div>
+
+    <div class="auth-split">
+      <!-- LEFT PANEL -->
+      <div class="auth-left">
+        <div class="auth-left-content">
+          <div class="badge" id="user-count-badge">🛡 Military-Grade Security</div>
+          <h2>Your Vault.<br>Your Keys.<br>Always.</h2>
+          <p style="font-size:var(--text-sm);color:var(--text-secondary)">Zero-knowledge architecture means only you can decrypt your passwords. Not even we can see them.</p>
+
+          <ul class="auth-feature-list">
+            <li>
+              <div class="auth-feature-icon">🔑</div>
+              <div>
+                <div style="font-weight:500;color:var(--text-primary);margin-bottom:2px;">Argon2id Encryption</div>
+                <div>OWASP 2025 recommended, GPU-resistant</div>
+              </div>
+            </li>
+            <li>
+              <div class="auth-feature-icon">🧬</div>
+              <div>
+                <div style="font-weight:500;color:var(--text-primary);margin-bottom:2px;">Biometric Auth</div>
+                <div>WebAuthn FIDO2 — phishing-resistant</div>
+              </div>
+            </li>
+            <li>
+              <div class="auth-feature-icon">🔗</div>
+              <div>
+                <div style="font-weight:500;color:var(--text-primary);margin-bottom:2px;">Blockchain Backup</div>
+                <div>IPFS decentralized vault with Ethereum indexing</div>
+              </div>
+            </li>
+            <li>
+              <div class="auth-feature-icon">📡</div>
+              <div>
+                <div style="font-weight:500;color:var(--text-primary);margin-bottom:2px;">Live Breach Alerts</div>
+                <div>HaveIBeenPwned + CERT/CC monitoring</div>
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div style="position:relative;z-index:1;padding-top:var(--space-4);">
+          <p style="font-size:var(--text-xs);color:var(--text-muted)">🔒 All connections encrypted with TLS 1.3</p>
+        </div>
+      </div>
+
+      <!-- RIGHT PANEL -->
+      <div class="auth-right">
+        <!-- Tabs -->
+        <div class="auth-tabs" id="auth-tabs">
+          <button class="auth-tab active" id="tab-login" onclick="switchTab('login')">Sign In</button>
+          <button class="auth-tab" id="tab-register" onclick="switchTab('register')">Create Account</button>
+          <button class="auth-tab" id="tab-2fa" onclick="switchTab('2fa')" style="display:none">2FA Setup</button>
+        </div>
+
+        <!-- LOGIN FORM -->
+        <div class="auth-form-panel active" id="panel-login">
+          <div class="auth-step">
+            <h3 style="margin-bottom:4px;">Welcome back</h3>
+            <p style="font-size:var(--text-sm);margin-bottom:var(--space-4);">Sign in to access your secure vault</p>
+
+            <div style="display:flex;flex-direction:column;gap:16px;">
+              <div class="input-group">
+                <label class="input-label" for="login-email">Email</label>
+                <div class="input-wrapper">
+                  <input type="email" id="login-email" class="input" placeholder="you@example.com" autocomplete="email">
+                  <span class="input-icon">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                  </span>
+                </div>
+              </div>
+
+              <div class="input-group">
+                <label class="input-label" for="login-pass">
+                  Master Password
+                  <a href="#" style="float:right;font-size:var(--text-xs);color:var(--accent-bright)">Forgot?</a>
+                </label>
+                <div class="input-wrapper">
+                  <input type="password" id="login-pass" class="input" placeholder="Your master password" autocomplete="current-password">
+                  <span class="input-icon" id="toggle-login-pass" onclick="togglePwd('login-pass', this)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </span>
+                </div>
+              </div>
+
+              <button class="btn btn-primary w-full" id="login-btn" onclick="handleLogin()" style="height:48px;font-size:var(--text-base);">
+                🛡 Sign In Securely
+              </button>
+
+              <div class="divider-text">or continue with</div>
+
+              <button class="btn btn-ghost w-full" id="biometric-login-btn" onclick="showBiometric()" style="height:48px;display:none;">
+                🖐️ Sign in with Windows Hello
+              </button>
+
+              <p style="text-align:center;font-size:var(--text-sm);color:var(--text-muted);">
+                New to FortressID? 
+                <a href="#" onclick="switchTab('register');return false;" style="color:var(--accent-bright)">Create your vault →</a>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- REGISTER FORM -->
+        <div class="auth-form-panel" id="panel-register">
+          <div class="auth-step">
+            <h3 style="margin-bottom:4px;">Create Your Vault</h3>
+            <p style="font-size:var(--text-sm);margin-bottom:var(--space-4);">Protected by end-to-end encryption from day one</p>
+
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="input-group">
+                <label class="input-label" for="reg-email">Email</label>
+                <input type="email" id="reg-email" class="input" placeholder="you@example.com" autocomplete="email">
+              </div>
+
+              <div class="input-group">
+                <label class="input-label" for="reg-pass">Master Password</label>
+                <div class="input-wrapper">
+                  <input type="password" id="reg-pass" class="input" placeholder="Create a strong password" oninput="checkRegisterStrength(this.value)" autocomplete="new-password">
+                  <span class="input-icon" onclick="togglePwd('reg-pass', this)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </span>
+                </div>
+                <!-- Inline strength meter -->
+                <div class="strength-track mt-1" id="reg-strength-track">
+                  <div class="strength-segment" id="r-seg-0"></div>
+                  <div class="strength-segment" id="r-seg-1"></div>
+                  <div class="strength-segment" id="r-seg-2"></div>
+                  <div class="strength-segment" id="r-seg-3"></div>
+                  <div class="strength-segment" id="r-seg-4"></div>
+                </div>
+                <span id="reg-strength-label" style="font-size:var(--text-xs);color:var(--text-muted);">Strength: Not set</span>
+              </div>
+
+              <div class="input-group">
+                <label class="input-label" for="reg-confirm">Confirm Password</label>
+                <input type="password" id="reg-confirm" class="input" placeholder="Repeat master password" autocomplete="new-password">
+              </div>
+
+              <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:14px;">
+                <div class="toggle-wrapper mb-2">
+                  <label class="toggle">
+                    <input type="checkbox" id="bio-toggle" checked>
+                    <div class="toggle-track"></div>
+                    <div class="toggle-thumb"></div>
+                  </label>
+                  <span style="font-size:var(--text-sm);color:var(--text-secondary);">👆 Enable biometric unlock</span>
+                </div>
+                <div class="toggle-wrapper">
+                  <label class="toggle">
+                    <input type="checkbox" id="twofa-toggle" checked>
+                    <div class="toggle-track"></div>
+                    <div class="toggle-thumb"></div>
+                  </label>
+                  <span style="font-size:var(--text-sm);color:var(--text-secondary);">🔐 Enable two-factor authentication</span>
+                </div>
+              </div>
+
+              <button class="btn btn-primary w-full" id="register-btn" onclick="handleRegister()" style="height:48px;font-size:var(--text-base);">
+                🛡 Create Secure Account
+              </button>
+
+              <p style="text-align:center;font-size:var(--text-xs);color:var(--text-muted);line-height:1.5;">
+                By creating an account you agree to our <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2FA SETUP PANEL -->
+        <div class="auth-form-panel" id="panel-2fa">
+          <div class="auth-step">
+            <h3 style="margin-bottom:4px;">Set Up Two-Factor Auth</h3>
+            <p style="font-size:var(--text-sm);margin-bottom:var(--space-4);">Scan the QR code with your authenticator app</p>
+
+            <div style="text-align:center;">
+              <div class="qr-placeholder" style="background:transparent;border:none;">
+                <canvas id="qr-code-canvas"></canvas>
+              </div>
+              <p style="font-size:var(--text-xs);color:var(--text-muted);margin-top:8px;">Google Authenticator · Authy · 1Password</p>
+
+              <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px;margin:var(--space-3) 0;display:flex;align-items:center;gap:8px;justify-content:center;">
+                <code id="totp-secret-code" style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--accent-bright);letter-spacing:3px;">Loading…</code>
+                <button class="btn btn-icon" id="copy-totp-secret-btn" onclick="copyToClipboard('totp-secret')" style="width:28px;height:28px;font-size:12px;" title="Copy secret key">⎘</button>
+              </div>
+
+              <p style="font-size:var(--text-sm);color:var(--text-secondary);margin-bottom:8px;">Enter the 6-digit code from your app</p>
+
+              <div class="code-inputs" id="code-inputs">
+                <input type="text" maxlength="1" class="code-input" id="c0" oninput="codeInputNext(this, 'c1')">
+                <input type="text" maxlength="1" class="code-input" id="c1" oninput="codeInputNext(this, 'c2')">
+                <input type="text" maxlength="1" class="code-input" id="c2" oninput="codeInputNext(this, 'c3')">
+                <input type="text" maxlength="1" class="code-input" id="c3" oninput="codeInputNext(this, 'c4')">
+                <input type="text" maxlength="1" class="code-input" id="c4" oninput="codeInputNext(this, 'c5')">
+                <input type="text" maxlength="1" class="code-input" id="c5" oninput="verifyCode()">
+              </div>
+
+              <button class="btn btn-primary w-full" id="verify-2fa-btn" onclick="verify2FA()" style="margin-top:8px">Verify & Activate 2FA</button>
+
+              <div style="margin-top:var(--space-4);text-align:left;">
+                <p style="font-size:var(--text-sm);font-weight:500;margin-bottom:8px;color:var(--text-primary);">🔑 Backup Codes — Store Safely</p>
+                <div class="backup-codes">
+                  <!-- Backup codes generated dynamically by auth.js -->
+                </div>
+                <button class="btn btn-ghost btn-sm w-full" onclick="copyToClipboard('backup-codes')">📋 Copy All Backup Codes</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/algorithms.js"></script>
+  <script src="js/qrious.min.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/session.js"></script>
+  <script src="js/strength.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+</html>

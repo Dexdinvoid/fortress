@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FortressID — Password Health Center</title>
+  <meta name="description" content="Monitor the health of all your passwords with FortressID's AI-powered health scoring system.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/animations.css">
+  <style>
+    body { overflow: hidden; }
+    @media (max-width: 768px) { body { overflow-y: auto; } }
+
+    .dashboard-layout {
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .main-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--space-6);
+      background: var(--bg-void);
+    }
+
+    /* ── Health Score Ring ── */
+    .health-hero {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: var(--space-8);
+      align-items: center;
+      padding: var(--space-6);
+      margin-bottom: var(--space-6);
+    }
+
+    .ring-wrapper {
+      position: relative;
+      width: 180px;
+      height: 180px;
+      flex-shrink: 0;
+    }
+
+    .ring-svg {
+      transform: rotate(-90deg);
+      width: 180px;
+      height: 180px;
+    }
+
+    .ring-bg {
+      fill: none;
+      stroke: rgba(255,255,255,0.06);
+      stroke-width: 14;
+    }
+
+    .ring-fill {
+      fill: none;
+      stroke: url(#ringGrad);
+      stroke-width: 14;
+      stroke-linecap: round;
+      stroke-dasharray: 440;
+      stroke-dashoffset: 440;
+      transition: stroke-dashoffset 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .ring-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .ring-score {
+      font-family: var(--font-mono);
+      font-size: 40px;
+      font-weight: 700;
+      color: var(--accent-bright);
+      line-height: 1;
+    }
+
+    .ring-label {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Sub-scores */
+    .sub-scores {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+    }
+
+    .sub-score-item {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sub-score-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .sub-score-label {
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .sub-score-value {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      font-weight: 700;
+    }
+
+    /* Health center top actions */
+    .health-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: var(--space-6);
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+
+    .health-topbar h1 {
+      font-size: var(--text-2xl);
+    }
+
+    /* Password Health Table */
+    .health-table-section {
+      margin-top: var(--space-4);
+    }
+
+    .health-table-controls {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      margin-bottom: var(--space-3);
+      flex-wrap: wrap;
+    }
+
+    .health-filter-select {
+      height: 36px;
+      padding: 0 12px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      color: var(--text-secondary);
+      font-family: var(--font-body);
+      font-size: var(--text-sm);
+      outline: none;
+      cursor: pointer;
+      transition: border-color var(--transition-base);
+    }
+
+    .health-filter-select:focus { border-color: var(--accent-bright); }
+
+    .site-cell {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .site-favicon-sm {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .health-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    /* Insight Cards Row */
+    .insight-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--space-3);
+      margin-bottom: var(--space-6);
+    }
+
+    .insight-card {
+      padding: var(--space-4);
+      text-align: center;
+    }
+
+    .insight-icon {
+      font-size: 32px;
+      display: block;
+      margin-bottom: var(--space-2);
+    }
+
+    .insight-num {
+      font-family: var(--font-mono);
+      font-size: var(--text-xl);
+      font-weight: 700;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .insight-label {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      .dashboard-layout { flex-direction: column; }
+      .sidebar { display: none; }
+      .main-area { padding: var(--space-3); overflow-y: visible; }
+      .health-hero { grid-template-columns: 1fr; text-align: center; }
+      .ring-wrapper { margin: 0 auto; }
+      .insight-cards { grid-template-columns: 1fr; }
+      body { overflow-y: auto; }
+    }
+
+    @media (max-width: 1024px) {
+      .insight-cards { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast-container"></div>
+
+  <div class="dashboard-layout">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <a href="index.html" class="navbar-brand" style="font-family:var(--font-display);font-weight:700;color:var(--text-primary);text-decoration:none;display:flex;align-items:center;gap:8px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          FortressID
+        </a>
+      </div>
+      <div class="sidebar-user">
+        <div class="avatar">--</div>
+        <div>
+          <div style="font-size:var(--text-sm);font-weight:500;">Loading...</div>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);">-</div>
+        </div>
+      </div>
+      <ul class="sidebar-nav">
+        <li><a href="vault.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          My Vault
+        </a></li>
+        <li><a href="health.html" class="active">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Health Score
+        </a></li>
+        <li><a href="auth.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          2FA Manager
+        </a></li>
+        <li><a href="threats.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          Threat Intel
+        </a></li>
+        <li><a href="#">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/></svg>
+          Settings
+        </a></li>
+      </ul>
+      <div class="sidebar-footer">
+        <div class="sync-status"><div class="sync-dot"></div>Analysis up to date</div>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <main class="main-area page-enter">
+      <!-- Topbar -->
+      <div class="health-topbar">
+        <div>
+          <h1>Password Health Center</h1>
+          <p style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px;">AI-powered analysis of your entire vault</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-ghost btn-sm" onclick="runHealthScan()">🔍 Re-scan Vault</button>
+          <button class="btn btn-primary btn-sm" onclick="updateAllWeak()" id="update-weak-btn">⚡ Update All Weak</button>
+        </div>
+      </div>
+
+      <!-- Health Score + Sub-scores -->
+      <div class="glass-card-static health-hero">
+        <!-- Ring -->
+        <div class="ring-wrapper">
+          <svg class="ring-svg" viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#7B3FE4"/>
+                <stop offset="100%" stop-color="#10B981"/>
+              </linearGradient>
+            </defs>
+            <circle class="ring-bg" cx="80" cy="80" r="70"/>
+            <circle class="ring-fill" id="health-ring" cx="80" cy="80" r="70"/>
+          </svg>
+          <div class="ring-center">
+            <span class="ring-score" id="ring-score-display">0</span>
+            <span class="ring-label">Health Score</span>
+          </div>
+        </div>
+
+        <!-- Sub-scores -->
+        <div class="sub-scores">
+          <div style="margin-bottom:var(--space-2);">
+            <h2 style="font-size:var(--text-xl);margin-bottom:4px;">Overall Vault Health</h2>
+            <p style="font-size:var(--text-sm);" id="ring-label">Loading vault health data...</p>
+          </div>
+
+          <div class="sub-score-item">
+            <div class="sub-score-header">
+              <span class="sub-score-label">🛡 Password Strength</span>
+              <span class="sub-score-value" style="color:var(--success)" id="val-strength">0/100</span>
+            </div>
+            <div class="progress-bar">
+              <div class="progress-fill strength-bar-fill" id="bar-strength" style="width:0%"></div>
+            </div>
+          </div>
+
+          <div class="sub-score-item">
+            <div class="sub-score-header">
+              <span class="sub-score-label">⏰ Password Freshness</span>
+              <span class="sub-score-value" style="color:var(--warning)" id="val-freshness">0/100</span>
+            </div>
+            <div class="progress-bar">
+              <div class="progress-fill strength-bar-fill" id="bar-freshness" style="width:0%;background:linear-gradient(135deg,#F59E0B,#F97316)"></div>
+            </div>
+          </div>
+
+          <div class="sub-score-item">
+            <div class="sub-score-header">
+              <span class="sub-score-label">🔁 Password Uniqueness</span>
+              <span class="sub-score-value" style="color:var(--warning)" id="val-unique">0/100</span>
+            </div>
+            <div class="progress-bar">
+              <div class="progress-fill strength-bar-fill" id="bar-unique" style="width:0%;background:linear-gradient(135deg,#EAB308,#F59E0B)"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Insight Cards -->
+      <div class="insight-cards">
+        <div class="glass-card insight-card">
+          <span class="insight-icon">✅</span>
+          <span class="insight-num" style="color:var(--success)" id="health-stat-strong">0</span>
+          <span class="insight-label">Strong Passwords</span>
+        </div>
+        <div class="glass-card insight-card">
+          <span class="insight-icon">⚠️</span>
+          <span class="insight-num" style="color:var(--warning)" id="health-stat-weak">0</span>
+          <span class="insight-label">Weak / Reused</span>
+        </div>
+        <div class="glass-card insight-card">
+          <span class="insight-icon">🔴</span>
+          <span class="insight-num" style="color:var(--danger)" id="health-stat-breach">0</span>
+          <span class="insight-label">Breached Passwords</span>
+        </div>
+      </div>
+
+      <!-- Health Table -->
+      <div class="health-table-section">
+        <div class="health-table-controls">
+          <h3 style="font-size:var(--text-base);flex:1;">Passwords Needing Action</h3>
+          <select class="health-filter-select" id="health-filter" onchange="filterHealthTable(this.value)">
+            <option value="all">All Issues</option>
+            <option value="breached">Breached</option>
+            <option value="weak">Weak</option>
+            <option value="reused">Reused</option>
+            <option value="expired">Expired</option>
+          </select>
+          <input type="text" class="input" id="health-search" placeholder="Search..." style="height:36px;width:200px;font-size:var(--text-sm);" oninput="searchHealthTable(this.value)">
+        </div>
+
+        <div class="table-wrapper">
+          <table class="data-table" id="health-table">
+            <thead>
+              <tr>
+                <th>Site</th>
+                <th>Last Changed</th>
+                <th>Strength</th>
+                <th>Issues</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="health-tbody">
+              <!-- Injected by health.js -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/algorithms.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/session.js"></script>
+  <script src="js/health.js"></script>
+</body>
+</html>

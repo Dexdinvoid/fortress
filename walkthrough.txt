@@ -1,0 +1,78 @@
+FortressID: Algorithm Implementation Walkthrough
+
+This document provides a step-by-step structural walkthrough to programmatically implement the algorithms referenced in the `pdf content` research papers. It transitions the theoretical math into actionable software development steps.
+
+---
+
+## PHASE 1: Argon2id Password Hashing (Ref: Evaluating Argon2 Adoption)
+**Goal:** Implement memory-hard authentication resistant to ASIC/GPU cracking.
+
+**Step 1.1: Environment Setup**
+- Install a secure Argon2id cryptographic binding (e.g., `argon2-cffi` for Python or `argon2` for Node.js).
+- Ensure the codebase utilizes the `Argon2id` variant explicitly (which guards against both timing attacks and trade-off capabilities).
+
+**Step 1.2: Parameter Configuration Implementation**
+- Create a system configuration class that enforces parameters:
+  - Memory Cost (`m`): `47185920` bytes (46 MiB - matching the OWASP pragmatic baseline).
+  - Time Cost / Iterations (`t`): `3`.
+  - Parallelism (`p`): `1` thread.
+- *Scaling Step:* If deploying onto dedicated high-RAM authentication nodes, upgrade the `m` parameter matrix wrapper to `2 GiB` (RFC 9106 maximum baseline) per hash thread.
+
+**Step 1.3: Hashing Functionality**
+- Write wrapper `hash_credential(plaintext)`:
+  - System enforces generation of a 128-bit cryptographically secure random salt using `os.urandom(16)`.
+  - Pass the plaintext, generated salt, and parameter matrix to the Argon2 engine.
+  - Extract the serialized string output (which bundles parameters and the encoded hash) for database storage.
+
+---
+
+## PHASE 2: PCWQ & Threat Analysis (Ref: PCWQ Assessment Framework)
+**Goal:** Mathematically evaluate credential entropy before it hits the hashing pipeline.
+
+**Step 2.1: Entropy Calculation Module**
+- Integrate the `zxcvbn` library pattern-matching framework in the frontend/backend.
+- Build a function traversing the `guesses_log10` statistics outputted by `zxcvbn` to evaluate raw bit-strength.
+
+**Step 2.2: Breach Dictionary Validation**
+- Implement an API connector querying the first 5 characters of the candidate's SHA-1 hash to the `HaveIBeenPwned` k-Anonymity API.
+- Create a function `is_compromised(password)` that mathematically rejects any credential returning > 0 matches from the breach wordlist.
+
+**Step 2.3: Rejection Constraints**
+- Create combination logic: 
+  - `IF (entropy_score <= 2) OR (is_compromised == True)`: Throw `WeakPasswordException`.
+
+---
+
+## PHASE 3: AES-GCM Local Cryptography (Ref: NIST SP 800-38D)
+**Goal:** Authenticated file encryption inside the client environment before distributing to Vault.
+
+**Step 3.1: Cryptographic Engine Setup**
+- Utilize `SubtleCrypto` (browser WebCrypto API) or the `Cryptography` primitives library in the backend.
+- hard-code the Symmetric padding scheme definitively to `AES-GCM` employing a 256-bit encryption key.
+
+**Step 3.2: Procedural Implementation Steps**
+- Write `encrypt_file(file_bytes, derived_master_key)`:
+  - *Instruction:* Generate a random 96-bit Initialization Vector (IV). Ensure severe error checks exist to prohibit IV recycling on the same master key.
+  - Pass the data payload and string metadata (AAD - Additional Authenticated Data) into the AES engine.
+  - The subroutine must yield two entities: The Ciphertext AND the 128-bit Authentication Tag (MAC).
+  - Package the final file binary chunk identically as: `[IV] || [Ciphertext] || [Auth Tag]`.
+
+---
+
+## PHASE 4: Vault Decentralized Storage Routing (Ref: Vault: Decentralized Durable Storage)
+**Goal:** Map AES-encrypted items robustly to decentralized nodes using pseudo-random VRF checks.
+
+**Step 4.1: Rateless Erasure Coding (EC)**
+- Build a rateless erasure coder module targeting the ciphertext.
+- Disperse the payload into `k` (e.g., 32 minimum) verifiable chunk fragments.
+- Assert algorithm parameters such that any `k` out of `Ne` (e.g., 80 threshold) overlapping fragments reconstructs the entire file smoothly.
+
+**Step 4.2: VRF Node Endorsement Logic**
+- Assign each Storage Node in the DHT network an Elliptic Curve Private Key.
+- Subroutine: Upon receiving the broadcasted file hash `H`, Node computes `(p_value, proof) = calculate_vrf(Node_Private_Key, H)`.
+- Run validation bounds: If `p_value / Curve_Max_Value < Target_Global_Endorsement_Rate`, logic confirms Endorsement. Storage Node securely pulls and saves 1 mapped Erasure Fragment.
+
+**Step 4.3: DHT Operation Loop**
+- Implement an iterative Kademlia-based loop resolving the endorsement status.
+- Client evaluates mathematical proofs sent by Endorsed Storage nodes.
+- Pushes deterministic fragments until the required threshold `Ne` is satisfied over the network.
