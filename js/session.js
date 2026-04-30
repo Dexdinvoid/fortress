@@ -90,27 +90,22 @@ const FortressSession = (() => {
    * Guard function — redirect to auth if not logged in.
    * Call this at the top of every dashboard page.
    */
+  /**
+   * Guard function — DISABLED for development.
+   * To restore, see: session_lock_restore.md in .gemini/antigravity/brain/
+   */
   function guard() {
-    const session = getSession();
-    if (!session) {
-      window.location.href = 'auth.html';
-      return false;
-    }
-    if (session.needsReauth && !_masterPassword) {
-      // Show re-auth modal instead of full redirect
-      showReauthModal();
-      return false;
-    }
+    // SESSION LOCK DISABLED — always allow access
     return true;
   }
 
   /**
-   * Show re-authentication modal for master password.
+   * Show re-authentication modal — DISABLED for development.
+   * To restore, see: session_lock_restore.md
    */
   function showReauthModal() {
-    // Remove existing modal if any
-    const existing = document.getElementById('reauth-overlay');
-    if (existing) existing.remove();
+    // SESSION LOCK DISABLED — no-op
+    return;
 
     const overlay = document.createElement('div');
     overlay.id = 'reauth-overlay';

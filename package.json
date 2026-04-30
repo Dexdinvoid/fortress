@@ -1,0 +1,17 @@
+{
+  "name": "fortressid-frontend",
+  "version": "1.0.0",
+  "description": "FortressID frontend modules — entropy scoring and file encryption",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch"
+  },
+  "dependencies": {
+    "zxcvbn": "^4.4.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@types/zxcvbn": "^4.4.4"
+  }
+}

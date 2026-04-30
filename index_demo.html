@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="FortressID — Production cryptography demo with live password strength scoring and AES-GCM file encryption">
+    <title>FortressID — Crypto Demo</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0a0e17;
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 40px 20px;
+        }
+
+        .container {
+            max-width: 640px;
+            width: 100%;
+        }
+
+        h1 {
+            font-size: 1.8em;
+            font-weight: 700;
+            background: linear-gradient(135deg, #00d4ff, #7c3aed);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            color: #64748b;
+            font-size: 0.9em;
+            margin-bottom: 32px;
+        }
+
+        .card {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid rgba(100, 116, 139, 0.2);
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 20px;
+            backdrop-filter: blur(12px);
+        }
+
+        .card h2 {
+            font-size: 1.1em;
+            font-weight: 600;
+            color: #94a3b8;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .phase-badge {
+            background: rgba(124, 58, 237, 0.2);
+            color: #a78bfa;
+            font-size: 0.7em;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+
+        label {
+            display: block;
+            font-size: 0.85em;
+            color: #94a3b8;
+            margin-bottom: 6px;
+            font-weight: 500;
+        }
+
+        input[type="password"], input[type="file"] {
+            width: 100%;
+            padding: 12px 16px;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid rgba(100, 116, 139, 0.3);
+            border-radius: 10px;
+            color: #e2e8f0;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.95em;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input:focus {
+            border-color: #7c3aed;
+        }
+
+        /* Strength Meter */
+        .meter-track {
+            width: 100%;
+            height: 8px;
+            background: rgba(30, 41, 59, 0.8);
+            border-radius: 999px;
+            margin: 12px 0;
+            overflow: hidden;
+        }
+
+        .meter-fill {
+            height: 100%;
+            width: 0%;
+            border-radius: 999px;
+            transition: width 0.3s ease, background-color 0.3s ease;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .stat {
+            font-size: 0.82em;
+            color: #64748b;
+        }
+
+        .stat span {
+            color: #e2e8f0;
+            font-weight: 500;
+        }
+
+        #feedback-list {
+            list-style: none;
+            margin-top: 8px;
+            font-size: 0.82em;
+        }
+
+        #feedback-list li {
+            padding: 3px 0;
+            color: #94a3b8;
+        }
+
+        /* Buttons */
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 10px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.1s, opacity 0.2s;
+        }
+
+        button:hover { transform: translateY(-1px); }
+        button:active { transform: translateY(0); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #7c3aed, #6366f1);
+            color: white;
+        }
+
+        .btn-secondary {
+            background: rgba(100, 116, 139, 0.2);
+            color: #94a3b8;
+            border: 1px solid rgba(100, 116, 139, 0.3);
+        }
+
+        .btn-row { display: flex; gap: 10px; margin-top: 16px; }
+
+        #breach-status, #encryption-status {
+            margin-top: 12px;
+            font-size: 0.85em;
+            color: #64748b;
+            line-height: 1.6;
+        }
+
+        code {
+            background: rgba(30, 41, 59, 0.8);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.85em;
+            color: #a78bfa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🛡️ FortressID</h1>
+        <p class="subtitle">Production Cryptography Demo — Phase 2 & 3 Frontend</p>
+
+        <!-- Phase 2: Password Strength -->
+        <div class="card" id="strength-card">
+            <h2>Password Strength <span class="phase-badge">PHASE 2</span></h2>
+            <label for="password-input">Master Password</label>
+            <input type="password" id="password-input" placeholder="Enter password to analyze..." autocomplete="off">
+
+            <div class="meter-track">
+                <div class="meter-fill" id="strength-meter"></div>
+            </div>
+
+            <div class="stats-grid">
+                <div class="stat">Score: <span id="strength-score">—</span></div>
+                <div class="stat">Label: <span id="strength-label">—</span></div>
+                <div class="stat">Entropy: <span id="entropy-bits">—</span></div>
+                <div class="stat">Crack time: <span id="crack-time">—</span></div>
+            </div>
+
+            <ul id="feedback-list"></ul>
+
+            <div class="btn-row">
+                <button class="btn-secondary" id="breach-check-btn">Check Breach Database</button>
+            </div>
+            <div id="breach-status"></div>
+        </div>
+
+        <!-- Phase 3: File Encryption -->
+        <div class="card">
+            <h2>File Encryption <span class="phase-badge">PHASE 3</span></h2>
+            <label for="file-input">Select file to encrypt</label>
+            <input type="file" id="file-input">
+
+            <div class="btn-row">
+                <button class="btn-primary" id="encrypt-btn">🔐 Encrypt with AES-256-GCM</button>
+            </div>
+            <div id="encryption-status"></div>
+        </div>
+    </div>
+
+    <!-- zxcvbn loaded from CDN for demo -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/zxcvbn/4.4.2/zxcvbn.js"></script>
+
+    <script>
+        // ── Inline frontend logic (compiled from src/main.ts concepts) ──
+
+        const SCORE_COLORS = { 0: '#ff4444', 1: '#ff8800', 2: '#ffcc00', 3: '#44bb44', 4: '#00cc88' };
+        const SCORE_LABELS = { 0: 'Trivial', 1: 'Very Weak', 2: 'Weak', 3: 'Fair', 4: 'Strong' };
+        const BIT_MAP = { 0: 8, 1: 16, 2: 28, 3: 42, 4: 64 };
+
+        const pwdInput = document.getElementById('password-input');
+        const meter = document.getElementById('strength-meter');
+        const scoreEl = document.getElementById('strength-score');
+        const labelEl = document.getElementById('strength-label');
+        const bitsEl = document.getElementById('entropy-bits');
+        const crackEl = document.getElementById('crack-time');
+        const feedbackEl = document.getElementById('feedback-list');
+        const breachBtn = document.getElementById('breach-check-btn');
+        const breachStatus = document.getElementById('breach-status');
+        const fileInput = document.getElementById('file-input');
+        const encryptBtn = document.getElementById('encrypt-btn');
+        const encStatus = document.getElementById('encryption-status');
+
+        pwdInput.addEventListener('input', () => {
+            const pwd = pwdInput.value;
+            if (!pwd) {
+                meter.style.width = '0%';
+                scoreEl.textContent = labelEl.textContent = bitsEl.textContent = crackEl.textContent = '—';
+                feedbackEl.innerHTML = '';
+                return;
+            }
+            const r = zxcvbn(pwd);
+            meter.style.width = `${((r.score + 1) / 5) * 100}%`;
+            meter.style.backgroundColor = SCORE_COLORS[r.score];
+            scoreEl.textContent = `${r.score}/4`;
+            labelEl.textContent = SCORE_LABELS[r.score];
+            bitsEl.textContent = `~${BIT_MAP[r.score]} bits`;
+            crackEl.textContent = r.crack_times_display?.offline_fast_hashing_1e10_per_second ?? '—';
+            feedbackEl.innerHTML = '';
+            if (r.feedback?.warning) {
+                const li = document.createElement('li');
+                li.textContent = `⚠️ ${r.feedback.warning}`;
+                li.style.color = '#ff8800';
+                feedbackEl.appendChild(li);
+            }
+            (r.feedback?.suggestions || []).forEach(s => {
+                const li = document.createElement('li');
+                li.textContent = `💡 ${s}`;
+                feedbackEl.appendChild(li);
+            });
+        });
+
+        breachBtn.addEventListener('click', async () => {
+            const pwd = pwdInput.value;
+            if (!pwd) { breachStatus.textContent = 'Enter a password first'; return; }
+            breachBtn.disabled = true;
+            breachStatus.textContent = 'Checking...';
+            breachStatus.style.color = '#aaa';
+            try {
+                const enc = new TextEncoder();
+                const buf = await crypto.subtle.digest('SHA-1', enc.encode(pwd));
+                const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+                const prefix = hex.substring(0, 5), suffix = hex.substring(5);
+                const resp = await fetch(`/api/hibp/range/${prefix}`, { headers: { 'Add-Padding': 'true' } });
+                if (!resp.ok) { breachStatus.textContent = 'API unavailable'; breachStatus.style.color = '#888'; return; }
+                const text = await resp.text();
+                let found = false, count = 0;
+                for (const line of text.split('\r\n')) {
+                    const [h, c] = line.split(':');
+                    if (h === suffix) { count = parseInt(c); found = count > 0; break; }
+                }
+                if (found) {
+                    breachStatus.textContent = `⛔ COMPROMISED — found ${count.toLocaleString()} times`;
+                    breachStatus.style.color = '#ff4444';
+                } else {
+                    breachStatus.textContent = '✅ Not found in breach databases';
+                    breachStatus.style.color = '#00cc88';
+                }
+            } catch { breachStatus.textContent = 'Check failed'; breachStatus.style.color = '#888'; }
+            finally { breachBtn.disabled = false; }
+        });
+
+        encryptBtn.addEventListener('click', async () => {
+            const pwd = pwdInput.value, file = fileInput.files?.[0];
+            if (!pwd) { encStatus.textContent = '⚠️ Enter password first'; encStatus.style.color = '#ff8800'; return; }
+            if (!file) { encStatus.textContent = '⚠️ Select a file'; encStatus.style.color = '#ff8800'; return; }
+            encryptBtn.disabled = true;
+            encStatus.textContent = '🔐 Encrypting...';
+            encStatus.style.color = '#aaa';
+            try {
+                const fb = new Uint8Array(await file.arrayBuffer());
+                const salt = crypto.getRandomValues(new Uint8Array(16));
+                const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pwd), 'PBKDF2', false, ['deriveKey']);
+                const key = await crypto.subtle.deriveKey(
+                    { name: 'PBKDF2', salt, iterations: 300000, hash: 'SHA-256' },
+                    km, { name: 'AES-GCM', length: 256 }, false, ['encrypt']
+                );
+                const iv = crypto.getRandomValues(new Uint8Array(12));
+                const aad = new TextEncoder().encode(JSON.stringify({ filename: file.name, size: file.size }));
+                const enc = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, key, fb);
+                const blob = new Uint8Array(12 + enc.byteLength);
+                blob.set(iv, 0); blob.set(new Uint8Array(enc), 12);
+                const ivHex = Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join('');
+                encStatus.innerHTML = `<div style="color:#00cc88">✅ Encrypted!</div>
+                    <div style="margin-top:8px;font-size:0.85em;color:#94a3b8">
+                    📄 ${file.name} (${file.size.toLocaleString()} B) → ${blob.length.toLocaleString()} B<br>
+                    🔑 IV: <code>${ivHex}</code></div>`;
+            } catch (e) { encStatus.textContent = `❌ ${e.message}`; encStatus.style.color = '#ff4444'; }
+            finally { encryptBtn.disabled = false; }
+        });
+    </script>
+</body>
+</html>
