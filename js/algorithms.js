@@ -59,15 +59,15 @@ const FortressAlgorithms = (() => {
    * @param {Uint8Array} [salt] - Optional salt (auto-generated if omitted).
    * @returns {Promise<{hash: string, salt: string, params: object}>}
    */
-  async function hashCredential(password, salt) {
+  async function hashCredential(password, salt, forceEngine) {
     if (!salt) salt = generateSalt();
 
     const saltHex = Array.from(salt)
       .map(b => b.toString(16).padStart(2, '0'))
       .join('');
 
-    // Try real Argon2id first (WASM)
-    if (typeof argon2 !== 'undefined') {
+    // Try real Argon2id first (WASM) — skip if forced to PBKDF2
+    if (forceEngine !== 'pbkdf2-fallback' && typeof argon2 !== 'undefined') {
       try {
         const result = await argon2.hash({
           pass: password,
@@ -90,7 +90,7 @@ const FortressAlgorithms = (() => {
       } catch (wasmErr) {
         console.warn('[Argon2id] WASM failed, falling back to PBKDF2:', wasmErr.message);
       }
-    } else {
+    } else if (forceEngine !== 'pbkdf2-fallback') {
       console.warn('[Argon2id] WASM module not loaded — using PBKDF2 fallback');
     }
 
@@ -138,19 +138,44 @@ const FortressAlgorithms = (() => {
    * @param {string} storedSalt - Previously stored hex salt.
    * @returns {Promise<boolean>}
    */
-  async function verifyCredential(password, storedHash, storedSalt) {
+  async function verifyCredential(password, storedHash, storedSalt, storedParams) {
     const saltBytes = new Uint8Array(
       storedSalt.match(/.{1,2}/g).map(byte => parseInt(byte, 16))
     );
-    const result = await hashCredential(password, saltBytes);
+
+    // Force the same hashing engine that was used during registration
+    // to prevent mismatches when Argon2 WASM availability changes
+    let forceEngine = null;
+    if (storedParams && storedParams.engine) {
+      forceEngine = storedParams.engine;
+    }
+
+    const result = await hashCredential(password, saltBytes, forceEngine);
 
     // Constant-time comparison
-    if (result.hash.length !== storedHash.length) return false;
-    let mismatch = 0;
-    for (let i = 0; i < result.hash.length; i++) {
-      mismatch |= result.hash.charCodeAt(i) ^ storedHash.charCodeAt(i);
+    function constantTimeCompare(a, b) {
+      if (a.length !== b.length) return false;
+      let mismatch = 0;
+      for (let i = 0; i < a.length; i++) {
+        mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+      }
+      return mismatch === 0;
     }
-    return mismatch === 0;
+
+    if (constantTimeCompare(result.hash, storedHash)) return true;
+
+    // Fallback: if no engine was stored (legacy account), try the other engine
+    if (!forceEngine) {
+      const altEngine = result.params.engine === 'pbkdf2-fallback' ? 'argon2-wasm' : 'pbkdf2-fallback';
+      try {
+        const altResult = await hashCredential(password, saltBytes, altEngine);
+        if (constantTimeCompare(altResult.hash, storedHash)) return true;
+      } catch {
+        // Alternate engine unavailable — ignore
+      }
+    }
+
+    return false;
   }
 
 

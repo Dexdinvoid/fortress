@@ -587,7 +587,9 @@ function updateTopThreats(breaches) {
   let targetCard = null;
   progressContainer.forEach(card => {
     const h3 = card.querySelector('h3');
-    if (h3 && h3.textContent.includes('Top Threat')) targetCard = card;
+    if (h3 && (h3.textContent.includes('Top Threat') || h3.textContent.includes('Most Targeted'))) {
+      targetCard = card;
+    }
   });
 
   if (!targetCard) return;
@@ -710,6 +712,107 @@ function updateStatLabels(stats) {
 }
 
 /* ═══════════════════════════════════
+   PHASE 11: MAP INTERACTIVITY
+   Map breaches to animated dots and hover tooltips
+   ═══════════════════════════════════ */
+function renderMapInteractivity(breaches) {
+  const svg = document.getElementById('threat-map-svg');
+  const tooltip = document.getElementById('map-tooltip');
+  const titleEl = document.getElementById('tooltip-title');
+  const descEl = document.getElementById('tooltip-desc');
+  if (!svg || !tooltip) return;
+
+  // Clear existing dots
+  svg.querySelectorAll('.breach-dot').forEach(el => el.remove());
+
+  // Use the top 15 recent breaches
+  const recent = breaches.slice(0, 15);
+  
+  // Hardcoded approximate regions to distribute dots across landmasses (x, y)
+  const regions = [
+    [180, 150], [220, 180], [280, 130], // North America
+    [290, 260], [330, 320], [360, 370], // South America
+    [500, 120], [530, 160], [480, 180], // Europe
+    [560, 250], [600, 290], [540, 340], // Africa
+    [650, 150], [700, 180], [750, 220], [800, 160], // Asia
+    [850, 350], [880, 380] // Australia
+  ];
+
+  recent.forEach((breach, i) => {
+    // Pick a random region based on index hash
+    const regionIdx = (breach.Name.length + i * 7) % regions.length;
+    const [baseX, baseY] = regions[regionIdx];
+    
+    // Add some jitter
+    const cx = baseX + (Math.random() - 0.5) * 30;
+    const cy = baseY + (Math.random() - 0.5) * 30;
+    
+    // Determine color and severity
+    const isCritical = (breach.PwnCount || 0) > 5000000;
+    const color = isCritical ? 'rgba(239,68,68,0.9)' : 'rgba(245,158,11,0.9)';
+    const r = isCritical ? 6 : 4;
+
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.classList.add('breach-dot');
+    g.style.cursor = 'pointer';
+
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', cx);
+    circle.setAttribute('cy', cy);
+    circle.setAttribute('r', r);
+    circle.setAttribute('fill', color);
+    
+    const animateR = document.createElementNS('http://www.w3.org/2000/svg', 'animate');
+    animateR.setAttribute('attributeName', 'r');
+    animateR.setAttribute('values', `${r-1};${r+3};${r-1}`);
+    animateR.setAttribute('dur', `${1.5 + Math.random()}s`);
+    animateR.setAttribute('repeatCount', 'indefinite');
+    
+    const animateOp = document.createElementNS('http://www.w3.org/2000/svg', 'animate');
+    animateOp.setAttribute('attributeName', 'opacity');
+    animateOp.setAttribute('values', '0.9;0.3;0.9');
+    animateOp.setAttribute('dur', animateR.getAttribute('dur'));
+    animateOp.setAttribute('repeatCount', 'indefinite');
+
+    circle.appendChild(animateR);
+    circle.appendChild(animateOp);
+    g.appendChild(circle);
+    
+    // Hidden larger hit area for hover
+    const hitArea = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    hitArea.setAttribute('cx', cx);
+    hitArea.setAttribute('cy', cy);
+    hitArea.setAttribute('r', 15);
+    hitArea.setAttribute('fill', 'transparent');
+    g.appendChild(hitArea);
+
+    g.addEventListener('mouseenter', (e) => {
+      // Calculate position relative to viewport
+      const rect = g.getBoundingClientRect();
+      const svgRect = svg.parentElement.getBoundingClientRect();
+      
+      // We position the tooltip relative to the wrapper
+      tooltip.style.left = (rect.left - svgRect.left + rect.width / 2) + 'px';
+      tooltip.style.top = (rect.top - svgRect.top) + 'px';
+      
+      titleEl.textContent = breach.Title || breach.Name;
+      titleEl.style.color = isCritical ? 'var(--danger)' : 'var(--warning)';
+      const pwnText = breach.PwnCount ? formatNumber(breach.PwnCount) + ' compromised' : 'Unknown scope';
+      const typeText = (breach.DataClasses || []).slice(0, 2).join(', ');
+      descEl.innerHTML = `<strong>Scope:</strong> ${pwnText}<br><strong>Data:</strong> ${typeText}`;
+      
+      tooltip.style.display = 'block';
+    });
+
+    g.addEventListener('mouseleave', () => {
+      tooltip.style.display = 'none';
+    });
+
+    svg.appendChild(g);
+  });
+}
+
+/* ═══════════════════════════════════
    LOADING STATE
    ═══════════════════════════════════ */
 function setFeedLoading(msg) {
@@ -756,6 +859,7 @@ async function initDashboard() {
     updateSparkline(breaches);
     updateTopThreats(breaches);
     renderBreachFeed(breaches);
+    renderMapInteractivity(breaches);
 
     showToast(`✓ Loaded ${breaches.length.toLocaleString()} real breaches from HIBP — ${formatNumber(stats.totalPwned)} accounts compromised`);
   } else {

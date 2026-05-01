@@ -108,8 +108,17 @@ window.handleRegister = async function() {
 
     btn.textContent = '⟳ Creating vault...';
 
-    // Phase 1: Create user with Argon2id hash
+    // Phase 1: Create user with Argon2id hash (local IndexedDB)
     const user = await FortressDB.createUser(email, pass);
+
+    // Phase 1b: Also register on the backend (shared vault with extension)
+    try {
+      await VaultAPI.register(email, pass);
+      console.log('[Auth] Backend registration successful — vault synced with extension');
+    } catch (apiErr) {
+      // Don't block registration if backend is down — local vault still works
+      console.warn('[Auth] Backend registration skipped:', apiErr.message);
+    }
 
     // SEC-005 FIX: Hash backup codes before storing (plaintext shown once, then discarded)
     const backupCodes = generateBackupCodes();
@@ -283,6 +292,14 @@ window.handleLogin = async function() {
 
     // Create session
     FortressSession.createSession(email, pass);
+
+    // Also authenticate against the backend (shared vault with extension)
+    try {
+      await VaultAPI.login(email, pass);
+      console.log('[Auth] Backend login successful — shared vault available');
+    } catch (apiErr) {
+      console.warn('[Auth] Backend login skipped:', apiErr.message);
+    }
 
     btn.classList.remove('loading');
     btn.disabled = false;
@@ -860,46 +877,54 @@ async function setupTOTP(email) {
     };
   }
 
-  // SEC-005 FIX: Encrypt TOTP secret before storing in IndexedDB
-  const session = FortressSession.getSession();
-  if (session && session.masterPassword) {
-    try {
-      const FA = window.FortressAlgorithms;
-      const encoder = new TextEncoder();
-      const salt = FA.generateSalt();
-      const key = await FA.deriveEncryptionKey(session.masterPassword, salt);
-      const encrypted = await FA.encryptAESGCM(encoder.encode(secret), key, 'totp-secret');
-      const saltHex = Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join('');
-      const encryptedHex = Array.from(encrypted.combined).map(b => b.toString(16).padStart(2, '0')).join('');
-      await FortressDB.updateUser(email, {
-        twofaSecretEncrypted: encryptedHex,
-        twofaSecretSalt: saltHex,
-        twofaSecret: null,  // Clear plaintext
-        twofaEnabled: false
-      });
-      console.log('[2FA] TOTP secret encrypted at rest (SEC-005)');
-    } catch (encErr) {
-      console.warn('[2FA] Encryption failed, storing secret directly:', encErr.message);
-      await FortressDB.updateUser(email, { twofaSecret: secret, twofaEnabled: false });
-    }
-  } else {
-    // Fallback if no session (shouldn't happen during registration)
-    await FortressDB.updateUser(email, { twofaSecret: secret, twofaEnabled: false });
-  }
-
-  // Start a live countdown for the current code (optional debug)
+  // ── RENDER QR CODE FIRST so it always displays ──
   console.log('[2FA] TOTP URI:', totpURI);
-
-  // Render the QR code using QRious
   const canvas = document.getElementById('qr-code-canvas');
   if (canvas && typeof QRious !== 'undefined') {
     new QRious({
       element: canvas,
       value: totpURI,
-      size: 160,
-      background: 'transparent',
-      foreground: '#a78bfa'
+      size: 200,
+      background: '#ffffff',
+      foreground: '#1a1a2e',
+      padding: 10
     });
+    canvas.style.display = 'block';
+    canvas.style.margin = '0 auto';
+    canvas.style.borderRadius = '12px';
+    console.log('[2FA] QR code rendered successfully');
+  } else {
+    console.warn('[2FA] QR code could not render:', !canvas ? 'canvas missing' : 'QRious not loaded');
+  }
+
+  // ── THEN store TOTP secret in DB (non-blocking for QR display) ──
+  try {
+    const session = FortressSession.getSession();
+    if (session && session.masterPassword) {
+      try {
+        const FA = window.FortressAlgorithms;
+        const encoder = new TextEncoder();
+        const salt = FA.generateSalt();
+        const key = await FA.deriveEncryptionKey(session.masterPassword, salt);
+        const encrypted = await FA.encryptAESGCM(encoder.encode(secret), key, 'totp-secret');
+        const saltHex = Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join('');
+        const encryptedHex = Array.from(encrypted.combined).map(b => b.toString(16).padStart(2, '0')).join('');
+        await FortressDB.updateUser(email, {
+          twofaSecretEncrypted: encryptedHex,
+          twofaSecretSalt: saltHex,
+          twofaSecret: null,
+          twofaEnabled: false
+        });
+        console.log('[2FA] TOTP secret encrypted at rest (SEC-005)');
+      } catch (encErr) {
+        console.warn('[2FA] Encryption failed, storing secret directly:', encErr.message);
+        await FortressDB.updateUser(email, { twofaSecret: secret, twofaEnabled: false });
+      }
+    } else {
+      await FortressDB.updateUser(email, { twofaSecret: secret, twofaEnabled: false });
+    }
+  } catch (dbErr) {
+    console.warn('[2FA] DB storage failed (QR still visible):', dbErr.message);
   }
 }
 
@@ -1080,11 +1105,11 @@ document.addEventListener('keydown', (e) => {
    ══════════════════════════════════════════ */
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // If already logged in, redirect to vault
-  if (FortressSession.isAuthenticated()) {
-    window.location.href = 'vault.html';
-    return;
-  }
+  // SESSION LOCK DISABLED — don't auto-redirect to vault
+  // if (FortressSession.isAuthenticated()) {
+  //   window.location.href = 'vault.html';
+  //   return;
+  // }
 
   document.querySelectorAll('.auth-form-panel').forEach(p => {
     if (!p.classList.contains('active')) p.style.display = 'none';

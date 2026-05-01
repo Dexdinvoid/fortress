@@ -16,7 +16,40 @@ async function loadVault() {
   if (!email) return;
 
   try {
+    // Load local entries from IndexedDB
     vaultEntries = await FortressDB.getEntries(email);
+
+    // Also load remote entries from Pinata backend (shared with extension)
+    if (typeof VaultAPI !== 'undefined' && VaultAPI.isLoggedIn()) {
+      try {
+        const remoteEntries = await VaultAPI.listEntries();
+        // Merge: add remote entries that aren't in local DB (by domain)
+        const localDomains = new Set(vaultEntries.map(e => e.domain));
+        for (const remote of remoteEntries) {
+          if (!localDomains.has(remote.domain)) {
+            // Create a display-compatible entry from remote data
+            vaultEntries.push({
+              id: remote.id,
+              userId: email.toLowerCase(),
+              domain: remote.domain,
+              username: remote.username_hint || '••••',
+              encryptedPassword: null,
+              emoji: FortressDB.domainEmoji(remote.domain),
+              healthStatus: 'UNKNOWN',
+              healthScore: 0,
+              createdAt: new Date(remote.created_at).getTime() || Date.now(),
+              updatedAt: new Date(remote.updated_at).getTime() || Date.now(),
+              _remote: true,      // Flag: stored on Pinata
+              _cid: remote.cid,   // IPFS content hash
+            });
+          }
+        }
+        console.log(`[Vault] Merged ${remoteEntries.length} remote entries`);
+      } catch (apiErr) {
+        console.warn('[Vault] Remote sync skipped:', apiErr.message);
+      }
+    }
+
     updateStats();
     renderVault(getFilteredEntries());
   } catch (err) {
@@ -98,7 +131,7 @@ function renderVault(entries) {
     el.style.animationDelay = `${idx * 0.04}s`;
 
     // Build encrypted password preview (first 8 hex chars)
-    const encPreview = entry.encryptedPassword.substring(0, 20) + '…';
+    const encPreview = entry.encryptedPassword ? entry.encryptedPassword.substring(0, 20) + '…' : '[IPFS Blob]';
 
     el.innerHTML = `
       <div class="entry-favicon" style="background:rgba(123,63,228,0.12);border:1px solid rgba(123,63,228,0.2);">
@@ -161,6 +194,19 @@ window.filterVault = function(query) {
    ENTRY ACTIONS — Real decrypt, copy, delete
    ══════════════════════════════════════════ */
 
+async function getDecryptedPassword(entry, masterPassword) {
+  if (entry._remote) {
+    const auth = VaultAPI.getAuth();
+    if (!auth) throw new Error("API not authenticated");
+    const blob = await VaultAPI.fetchBlob(entry._cid);
+    const cred = await VaultCrypto.decryptCredential(blob, masterPassword, auth.salt);
+    return { password: cred.password, blob: blob };
+  } else {
+    const password = await FortressDB.decryptEntryPassword(entry, masterPassword);
+    return { password: password, blob: entry.encryptedPassword };
+  }
+}
+
 /**
  * View password — shows encrypted hex and decrypted plaintext.
  */
@@ -169,10 +215,6 @@ window.viewPassword = async function(id) {
   if (!entry) return;
 
   const masterPassword = FortressSession.getMasterPassword();
-  if (!masterPassword) {
-    FortressSession.showReauthModal();
-    return;
-  }
 
   // Create a modal showing encrypted → decrypted
   const modal = document.createElement('div');
@@ -189,9 +231,9 @@ window.viewPassword = async function(id) {
         <div style="font-family:var(--font-mono);font-size:14px;color:var(--text-primary);">${entry.username}</div>
       </div>
       <div style="margin-bottom:16px;">
-        <label style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px;">🔒 Encrypted Password (AES-256-GCM)</label>
-        <div style="font-family:var(--font-mono);font-size:11px;color:#ef4444;word-break:break-all;background:rgba(239,68,68,0.05);padding:10px;border-radius:6px;border:1px solid rgba(239,68,68,0.15);max-height:60px;overflow-y:auto;">
-          ${entry.encryptedPassword}
+        <label style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px;">🔒 Encrypted Password ${entry._remote ? '(IPFS Blob)' : '(AES-256-GCM)'}</label>
+        <div id="enc-pw-display" style="font-family:var(--font-mono);font-size:11px;color:#ef4444;word-break:break-all;background:rgba(239,68,68,0.05);padding:10px;border-radius:6px;border:1px solid rgba(239,68,68,0.15);max-height:60px;overflow-y:auto;">
+          ${entry.encryptedPassword || 'Fetching from Pinata IPFS...'}
         </div>
       </div>
       <div style="margin-bottom:16px;">
@@ -202,7 +244,7 @@ window.viewPassword = async function(id) {
       </div>
       <div style="margin-bottom:12px;">
         <label style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px;">Health Status</label>
-        <div style="font-size:14px;">${entry.healthStatus} · Score: ${entry.healthScore}/4 · Entropy: ${entry.entropy} bits</div>
+        <div style="font-size:14px;">${entry.healthStatus} · Score: ${entry.healthScore}/4 · Entropy: ${entry.entropy || 0} bits</div>
       </div>
       <div style="display:flex;gap:8px;">
         <button class="btn btn-primary" style="flex:1" onclick="copyDecryptedPassword('${entry.id}')">📋 Copy Password</button>
@@ -219,18 +261,23 @@ window.viewPassword = async function(id) {
 
   // Decrypt and display
   try {
-    const decrypted = await FortressDB.decryptEntryPassword(entry, masterPassword);
+    const result = await getDecryptedPassword(entry, masterPassword);
+    
+    const encDisplay = document.getElementById('enc-pw-display');
+    if (encDisplay && entry._remote) encDisplay.textContent = result.blob;
+
     const display = document.getElementById('decrypted-display');
-    if (display) display.textContent = decrypted;
+    if (display) display.textContent = result.password;
 
     // Auto-hide after 30 seconds
     setTimeout(() => {
       if (display) display.textContent = '••••••••••••';
     }, 30000);
   } catch (err) {
+    console.error('[Vault] Decryption failed:', err);
     const display = document.getElementById('decrypted-display');
     if (display) {
-      display.textContent = '❌ Decryption failed';
+      display.textContent = '❌ Decryption failed: ' + err.message;
       display.style.color = 'var(--danger)';
     }
   }
@@ -244,11 +291,10 @@ window.copyDecryptedPassword = async function(id) {
   if (!entry) return;
 
   const masterPassword = FortressSession.getMasterPassword();
-  if (!masterPassword) { FortressSession.showReauthModal(); return; }
 
   try {
-    const decrypted = await FortressDB.decryptEntryPassword(entry, masterPassword);
-    await navigator.clipboard.writeText(decrypted);
+    const result = await getDecryptedPassword(entry, masterPassword);
+    await navigator.clipboard.writeText(result.password);
     showVaultToast(`📋 Password for ${entry.domain} copied!`);
 
     // Clear clipboard after 30 seconds
@@ -279,7 +325,20 @@ window.deleteEntry = async function(id) {
   if (!confirm(`Delete the password for ${entry.domain}?`)) return;
 
   try {
-    await FortressDB.deleteEntry(id);
+    if (entry._remote) {
+      await VaultAPI.deleteEntry(entry.id);
+    } else {
+      await FortressDB.deleteEntry(id);
+      // Try to delete from remote if exists
+      if (typeof VaultAPI !== 'undefined' && VaultAPI.isLoggedIn()) {
+        try {
+          const remoteEntries = await VaultAPI.listEntries();
+          const remote = remoteEntries.find(r => r.domain === entry.domain);
+          if (remote) await VaultAPI.deleteEntry(remote.id);
+        } catch(e) {}
+      }
+    }
+
     vaultEntries = vaultEntries.filter(e => e.id !== id);
     updateStats();
     renderVault(getFilteredEntries());
@@ -388,7 +447,6 @@ window.saveNewEntry = async function(editId) {
   if (!password) { showVaultToast('⚠ Please enter a password', 'warn'); return; }
 
   const masterPassword = FortressSession.getMasterPassword();
-  if (!masterPassword) { FortressSession.showReauthModal(); return; }
 
   const btn = document.getElementById('save-entry-btn');
   if (btn) { btn.textContent = '⟳ Encrypting...'; btn.disabled = true; }
@@ -401,8 +459,26 @@ window.saveNewEntry = async function(editId) {
       await FortressDB.updateEntry(editId, { domain, username, password }, masterPassword);
       showVaultToast(`✅ ${domain} updated and re-encrypted!`);
     } else {
-      // Create new entry
+      // Create new entry locally
       await FortressDB.saveEntry(email, domain, username, password, masterPassword);
+
+      // Also upload to Pinata backend (shared with extension)
+      if (typeof VaultAPI !== 'undefined' && VaultAPI.isLoggedIn()) {
+        try {
+          const auth = VaultAPI.getAuth();
+          const blob = await VaultCrypto.encryptCredential(
+            { username, password, domain },
+            masterPassword,
+            auth.salt
+          );
+          const hint = username.substring(0, 2) + '***';
+          await VaultAPI.uploadEntry(blob, domain, hint);
+          console.log(`[Vault] ${domain} synced to Pinata`);
+        } catch (apiErr) {
+          console.warn('[Vault] Pinata sync skipped:', apiErr.message);
+        }
+      }
+
       showVaultToast(`🔐 ${domain} encrypted and saved to vault!`);
     }
 

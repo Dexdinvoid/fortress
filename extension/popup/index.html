@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FortressID Vault</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Loading state -->
+    <div id="state-loading" class="state">
+      <div class="logo-section">
+        <div class="logo-icon">🛡</div>
+        <div class="logo-text">FortressID</div>
+      </div>
+      <p class="status-text">Loading...</p>
+    </div>
+
+    <!-- Not logged in -->
+    <div id="state-logged-out" class="state" style="display:none;">
+      <div class="logo-section">
+        <div class="logo-icon">🛡</div>
+        <div class="logo-text">FortressID</div>
+      </div>
+
+      <div class="auth-form">
+        <input type="email" id="auth-email" class="input" placeholder="Email">
+        <input type="password" id="auth-password" class="input" placeholder="Master Password">
+        <div id="auth-error" class="error-text" style="display:none;"></div>
+        <button id="btn-login" class="btn btn-primary">Log In</button>
+        <button id="btn-register" class="btn btn-ghost">Create Account</button>
+      </div>
+
+      <div class="divider"></div>
+      <a href="http://localhost:8000/auth.html" target="_blank" class="link-text">
+        Open FortressID Dashboard →
+      </a>
+    </div>
+
+    <!-- Vault locked -->
+    <div id="state-locked" class="state" style="display:none;">
+      <div class="logo-section">
+        <div class="logo-icon">🔒</div>
+        <div class="logo-text">Vault Locked</div>
+      </div>
+
+      <p class="status-text">Enter your master password to unlock</p>
+
+      <div class="auth-form">
+        <input type="password" id="unlock-password" class="input" placeholder="Master Password" autofocus>
+        <div id="unlock-error" class="error-text" style="display:none;"></div>
+        <button id="btn-unlock" class="btn btn-primary">🔓 Unlock</button>
+      </div>
+
+      <div class="divider"></div>
+      <button id="btn-logout-locked" class="btn btn-ghost btn-sm">Log Out</button>
+    </div>
+
+    <!-- Vault unlocked -->
+    <div id="state-unlocked" class="state" style="display:none;">
+      <div class="logo-section">
+        <div class="logo-icon-success">🛡</div>
+        <div class="logo-text">FortressID</div>
+        <div class="status-badge">Unlocked</div>
+      </div>
+
+      <div class="vault-info">
+        <div class="info-row">
+          <span class="info-label">Saved Credentials</span>
+          <span class="info-value" id="vault-count">—</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">IPFS Storage</span>
+          <span class="info-value" id="storage-usage">—/100</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="btn-lock" class="btn btn-primary">🔒 Lock Vault</button>
+        <a href="http://localhost:8000/vault.html" target="_blank" class="btn btn-ghost">Open Dashboard</a>
+      </div>
+
+      <div class="divider"></div>
+      <button id="btn-logout" class="btn btn-ghost btn-sm">Log Out</button>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

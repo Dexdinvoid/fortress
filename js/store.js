@@ -172,7 +172,7 @@ const FortressDB = (() => {
     if (!user) return false;
 
     const FA = window.FortressAlgorithms;
-    return FA.verifyCredential(password, user.hashHex, user.saltHex);
+    return FA.verifyCredential(password, user.hashHex, user.saltHex, user.params);
   }
 
 

@@ -485,7 +485,7 @@
             <p style="font-size:var(--text-sm);margin-bottom:var(--space-4);">Scan the QR code with your authenticator app</p>
 
             <div style="text-align:center;">
-              <div class="qr-placeholder" style="background:transparent;border:none;">
+            <div style="display:flex;justify-content:center;padding:var(--space-3) 0;">
                 <canvas id="qr-code-canvas"></canvas>
               </div>
               <p style="font-size:var(--text-xs);color:var(--text-muted);margin-top:8px;">Google Authenticator · Authy · 1Password</p>
@@ -523,11 +523,12 @@
   </main>
 
   <script src="js/argon2-bundled.min.js"></script>
-  <script src="js/algorithms.js"></script>
+  <script src="js/algorithms.js?v=2"></script>
   <script src="js/qrious.min.js"></script>
-  <script src="js/store.js"></script>
-  <script src="js/session.js"></script>
+  <script src="js/store.js?v=2"></script>
+  <script src="js/session.js?v=2"></script>
   <script src="js/strength.js"></script>
-  <script src="js/auth.js"></script>
+  <script src="js/vault-api.js"></script>
+  <script src="js/auth.js?v=4"></script>
 </body>
 </html>

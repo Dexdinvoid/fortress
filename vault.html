@@ -393,7 +393,7 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
           Health Score
         </a></li>
-        <li><a href="auth.html" id="nav-2fa">
+        <li><a href="2fa-manager.html" id="nav-2fa">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           2FA Manager
         </a></li>
@@ -480,10 +480,13 @@
   <!-- FAB -->
   <button class="fab" onclick="openAddEntry()" title="Add Password" id="fab-btn">＋</button>
 
-  <script src="js/algorithms.js"></script>
-  <script src="js/store.js"></script>
-  <script src="js/session.js"></script>
+  <script src="js/argon2-bundled.min.js"></script>
+  <script src="js/algorithms.js?v=2"></script>
+  <script src="js/store.js?v=2"></script>
+  <script src="js/session.js?v=2"></script>
   <script src="js/strength.js"></script>
-  <script src="js/vault.js"></script>
+  <script src="js/vault-api.js"></script>
+  <script src="js/vault-crypto.js"></script>
+  <script src="js/vault.main.js"></script>
 </body>
 </html>

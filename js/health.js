@@ -271,7 +271,6 @@ window.runHealthScan = async function() {
   showHealthToast('🔍 Scanning vault passwords against HIBP breach database...');
 
   const masterPassword = FortressSession.getMasterPassword();
-  if (!masterPassword) { FortressSession.showReauthModal(); return; }
 
   const email = FortressSession.getUserEmail();
   if (!email) return;

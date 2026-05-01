@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FortressID — 2FA Manager</title>
+  <meta name="description" content="Manage two-factor authentication: Google Authenticator, backup codes, recovery keys, and security audit log.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/animations.css">
+  <style>
+    body { overflow: hidden; }
+    @media (max-width: 768px) { body { overflow-y: auto; } }
+
+    .dashboard-layout { display: flex; height: 100vh; overflow: hidden; }
+    .main-area { flex: 1; overflow-y: auto; padding: var(--space-6); background: var(--bg-void); }
+
+    /* ── Status Bar ── */
+    .status-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px var(--space-4); margin-bottom: var(--space-4);
+      background: rgba(14,14,28,0.6); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+    }
+    .status-bar-left { display: flex; align-items: center; gap: 16px; }
+    .status-bar-right { display: flex; align-items: center; gap: 12px; font-size: var(--text-xs); color: var(--text-muted); }
+
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 14px; border-radius: var(--radius-pill);
+      font-size: var(--text-sm); font-weight: 600; letter-spacing: 0.02em;
+    }
+    .status-active { background: rgba(16,185,129,0.15); color: var(--success); border: 1px solid rgba(16,185,129,0.3); }
+    .status-inactive { background: rgba(239,68,68,0.12); color: var(--danger); border: 1px solid rgba(239,68,68,0.3); }
+
+    /* ── Cards grid ── */
+    .tfa-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); margin-bottom: var(--space-4); }
+    .tfa-card {
+      padding: var(--space-4); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg); background: rgba(14,14,28,0.5);
+      transition: border-color var(--transition-base);
+    }
+    .tfa-card:hover { border-color: var(--border-glow); }
+    .tfa-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-3); }
+    .tfa-card-title { font-size: var(--text-base); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .tfa-card-meta { font-size: var(--text-xs); color: var(--text-muted); margin-bottom: var(--space-3); }
+
+    /* ── Backup codes grid ── */
+    .backup-codes-grid-inner {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      max-height: 260px; overflow-y: auto; padding: 4px 0;
+    }
+    .backup-code-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 12px; background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    }
+    .backup-code-index { font-size: var(--text-xs); color: var(--text-muted); min-width: 20px; }
+    .backup-code-value { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--accent-bright); letter-spacing: 1px; }
+
+    /* ── Recovery key display ── */
+    .recovery-key-box {
+      font-family: var(--font-mono); font-size: var(--text-sm);
+      padding: 14px; background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
+      color: var(--accent-bright); letter-spacing: 1.5px; word-break: break-all;
+      text-align: center; min-height: 44px; display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── Warning banners ── */
+    .warning-banner {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 16px; border-radius: var(--radius-md);
+      font-size: var(--text-xs); margin-bottom: var(--space-3);
+    }
+    .warning-banner-amber { background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.3); color: var(--warning); }
+    .warning-banner-red { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: var(--danger); }
+
+    /* ── Audit table ── */
+    .audit-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
+    .audit-table th {
+      text-align: left; padding: 10px 12px; color: var(--text-muted);
+      border-bottom: 1px solid var(--border-subtle); font-weight: 500;
+      text-transform: uppercase; letter-spacing: 0.05em; font-size: 10px;
+    }
+    .audit-table td { padding: 10px 12px; border-bottom: 1px solid rgba(139,92,246,0.06); }
+    .audit-success td { border-left: 3px solid var(--success); }
+    .audit-failure td { border-left: 3px solid var(--danger); }
+    .audit-event { font-weight: 500; color: var(--text-primary); }
+    .audit-status { font-weight: 700; }
+    .audit-success .audit-status { color: var(--success); }
+    .audit-failure .audit-status { color: var(--danger); }
+    .audit-ip { font-family: var(--font-mono); color: var(--text-muted); }
+    .audit-device { color: var(--text-secondary); }
+    .audit-time { color: var(--text-muted); white-space: nowrap; }
+    .audit-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 12px 0; }
+
+    /* ── Modal overrides ── */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 1000; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+    .modal-overlay.hidden { display: none; }
+    .modal { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: var(--space-4); max-width: 480px; width: 90%; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-3); }
+    .modal-close { background: none; border: none; color: var(--text-muted); font-size: 18px; cursor: pointer; padding: 4px 8px; border-radius: var(--radius-sm); }
+    .modal-close:hover { color: var(--text-primary); background: rgba(255,255,255,0.05); }
+
+    /* ── QR Code ── */
+    .qr-container { text-align: center; padding: var(--space-3); background: rgba(255,255,255,0.03); border-radius: var(--radius-md); margin-bottom: var(--space-3); }
+    .qr-container img { border-radius: var(--radius-sm); max-width: 200px; }
+    .manual-secret { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--accent-bright); letter-spacing: 2px; padding: 10px; background: rgba(0,0,0,0.3); border-radius: var(--radius-sm); text-align: center; word-break: break-all; margin: var(--space-2) 0; }
+    .otp-input-group { display: flex; gap: 8px; align-items: center; margin: var(--space-3) 0; }
+    .otp-input-group input { flex: 1; font-family: var(--font-mono); font-size: var(--text-lg); text-align: center; letter-spacing: 6px; }
+
+    /* ── Responsive ── */
+    @media (max-width: 1024px) { .tfa-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 768px) {
+      .dashboard-layout { flex-direction: column; }
+      .sidebar { display: none; }
+      .main-area { padding: var(--space-3); }
+      .status-bar { flex-direction: column; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast-container"></div>
+
+  <!-- ═══════ TOTP SETUP MODAL ═══════ -->
+  <div class="modal-overlay hidden" id="totp-setup-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 style="font-size:var(--text-lg);">🔐 Set Up Google Authenticator</h3>
+        <button class="modal-close" onclick="closeTOTPModal()">✕</button>
+      </div>
+
+      <p style="font-size:var(--text-sm);color:var(--text-secondary);margin-bottom:var(--space-3);">
+        Scan this QR code with Google Authenticator, Authy, or any TOTP app.
+      </p>
+
+      <div class="qr-container">
+        <img id="totp-qr-img" src="" alt="TOTP QR Code" style="display:none;">
+      </div>
+
+      <p style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:4px;">Can't scan? Enter this secret manually:</p>
+      <div class="manual-secret" id="totp-secret-display">—</div>
+
+      <div class="otp-input-group">
+        <input type="text" class="input" id="totp-otp-input" placeholder="000000" maxlength="6"
+               pattern="[0-9]*" inputmode="numeric" autocomplete="one-time-code">
+        <button class="btn btn-primary" onclick="enableTOTP()">Verify</button>
+      </div>
+
+      <div id="totp-lockout-timer" style="display:none;text-align:center;color:var(--danger);font-size:var(--text-sm);font-family:var(--font-mono);padding:8px;"></div>
+      <div id="totp-setup-status" style="text-align:center;font-size:var(--text-xs);color:var(--text-muted);margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <!-- ═══════ TOTP DISABLE MODAL ═══════ -->
+  <div class="modal-overlay hidden" id="totp-disable-modal">
+    <div class="modal" style="max-width:380px;">
+      <div class="modal-header">
+        <h3 style="font-size:var(--text-lg);">🔓 Disable 2FA</h3>
+        <button class="modal-close" onclick="closeTOTPDisableModal()">✕</button>
+      </div>
+      <div class="warning-banner warning-banner-red" style="margin-bottom:var(--space-3);">
+        <span>⚠</span>
+        <span>Disabling 2FA reduces your account security. Enter your current OTP to confirm.</span>
+      </div>
+      <div class="otp-input-group">
+        <input type="text" class="input" id="totp-disable-otp" placeholder="000000" maxlength="6"
+               pattern="[0-9]*" inputmode="numeric">
+        <button class="btn" style="background:var(--danger);color:#fff;" onclick="handleDisableTOTP()">Disable</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ DASHBOARD LAYOUT ═══════ -->
+  <div class="dashboard-layout">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <a href="index.html" class="navbar-brand" style="font-family:var(--font-display);font-weight:700;color:var(--text-primary);text-decoration:none;display:flex;align-items:center;gap:8px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          FortressID
+        </a>
+      </div>
+      <div class="sidebar-user">
+        <div class="avatar">AK</div>
+        <div>
+          <div style="font-size:var(--text-sm);font-weight:500;">Alex Kumar</div>
+          <div style="font-size:var(--text-xs);color:var(--text-muted);">alex@fortressid.com</div>
+        </div>
+      </div>
+      <ul class="sidebar-nav">
+        <li><a href="vault.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          My Vault
+        </a></li>
+        <li><a href="health.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Health Score
+        </a></li>
+        <li><a href="2fa-manager.html" class="active">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          2FA Manager
+        </a></li>
+        <li><a href="threats.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          Threat Intel
+        </a></li>
+        <li><a href="#">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33..."/></svg>
+          Settings
+        </a></li>
+      </ul>
+      <div class="sidebar-footer">
+        <div class="sync-status"><div class="sync-dot"></div>Encrypted locally</div>
+      </div>
+    </aside>
+
+    <!-- MAIN AREA -->
+    <main class="main-area page-enter">
+      <!-- Page Header -->
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-4);">
+        <h1 style="font-size:var(--text-2xl);">Two-Factor Authentication</h1>
+      </div>
+
+      <!-- ═══ SECTION A — Status Bar ═══ -->
+      <div class="status-bar">
+        <div class="status-bar-left">
+          <span class="status-badge status-inactive" id="global-2fa-badge">⚠ 2FA Disabled</span>
+          <span style="font-size:var(--text-xs);color:var(--text-muted);">Manage your 2FA methods below</span>
+        </div>
+        <div class="status-bar-right">
+          <span>Last login: <span style="font-family:var(--font-mono);color:var(--accent-bright);">Just now</span></span>
+          <span>IP: <span style="font-family:var(--font-mono);">127.0.0.1</span></span>
+        </div>
+      </div>
+
+      <!-- ═══ Suspicious Activity Warning ═══ -->
+      <div class="warning-banner warning-banner-red" id="audit-suspicious-warning" style="display:none;margin-bottom:var(--space-4);"></div>
+
+      <!-- ═══ Cards Grid ═══ -->
+      <div class="tfa-grid">
+
+        <!-- ═══ SECTION B — Google Authenticator ═══ -->
+        <div class="tfa-card">
+          <div class="tfa-card-header">
+            <div class="tfa-card-title">🔐 Google Authenticator</div>
+            <span class="status-badge status-inactive" id="totp-status-badge">Disabled</span>
+          </div>
+          <div class="tfa-card-meta" id="totp-enrolled-date">Not enrolled</div>
+          <p style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:var(--space-3);">
+            Use Google Authenticator, Authy, or any TOTP-compatible app to generate 6-digit verification codes.
+          </p>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-primary btn-sm" id="totp-setup-btn" onclick="setupTOTP()">Set Up Authenticator</button>
+            <button class="btn btn-sm" style="display:none;background:rgba(239,68,68,0.15);color:var(--danger);border:1px solid rgba(239,68,68,0.3);" id="totp-disable-btn" onclick="openTOTPDisableModal()">Disable</button>
+          </div>
+        </div>
+
+        <!-- ═══ SECTION C — Backup Codes ═══ -->
+        <div class="tfa-card">
+          <div class="tfa-card-header">
+            <div class="tfa-card-title">🔑 Backup Codes</div>
+            <span style="font-family:var(--font-mono);font-size:var(--text-sm);color:var(--accent-bright);">
+              <span id="backup-remaining">0</span> / <span id="backup-total">0</span> remaining
+            </span>
+          </div>
+          <div class="tfa-card-meta">Last generated: <span id="backup-generated-date">Never</span></div>
+
+          <!-- Depleted warning -->
+          <div class="warning-banner warning-banner-red" id="backup-depleted-warning" style="display:none;">
+            <span>⚠</span><span>All backup codes have been used. Generate new ones immediately.</span>
+          </div>
+
+          <div id="backup-codes-grid" class="backup-codes-grid-inner" style="margin-bottom:var(--space-3);">
+            <div style="text-align:center;padding:20px;color:var(--text-muted);font-size:var(--text-xs);grid-column:span 2;">
+              No backup codes generated yet
+            </div>
+          </div>
+
+          <!-- Warning (shown after generation) -->
+          <div class="warning-banner warning-banner-amber" id="backup-warning" style="display:none;">
+            <span>⚠</span><span>These codes will not be shown again. Save them now.</span>
+          </div>
+
+          <!-- Actions (shown after generation) -->
+          <div id="backup-actions" style="display:none;gap:8px;margin-bottom:var(--space-2);">
+            <button class="btn btn-ghost btn-sm" onclick="downloadBackupCodes()">📥 Download .txt</button>
+            <button class="btn btn-ghost btn-sm" onclick="copyBackupCodes()">📋 Copy All</button>
+          </div>
+
+          <button class="btn btn-primary btn-sm" onclick="showBackupCodes()">🔄 Generate New Codes</button>
+        </div>
+
+        <!-- ═══ SECTION D — Recovery Key ═══ -->
+        <div class="tfa-card">
+          <div class="tfa-card-header">
+            <div class="tfa-card-title">🗝 Recovery Key</div>
+            <span class="status-badge status-inactive" id="recovery-key-status">Not set</span>
+          </div>
+          <div class="tfa-card-meta" id="recovery-key-date"></div>
+
+          <p style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:var(--space-3);">
+            A recovery key lets you regain access if you lose your authenticator and backup codes.
+          </p>
+
+          <div class="recovery-key-box" id="recovery-key-display" style="margin-bottom:var(--space-3);">
+            Not generated
+          </div>
+
+          <div style="display:flex;gap:8px;margin-bottom:var(--space-3);">
+            <button class="btn btn-ghost btn-sm" id="recovery-reveal-btn" style="display:none;" onclick="toggleRecoveryKeyReveal()">👁 Reveal</button>
+            <button class="btn btn-ghost btn-sm" id="recovery-copy-btn" style="display:none;" onclick="copyRecoveryKey()">📋 Copy</button>
+          </div>
+
+          <div id="recovery-status" style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:var(--space-2);"></div>
+
+          <button class="btn btn-primary btn-sm" id="recovery-generate-btn" onclick="generateRecoveryKey()">🗝 Generate Recovery Key</button>
+        </div>
+
+        <!-- ═══ SECTION D.2 — Recovery Flow ═══ -->
+        <div class="tfa-card">
+          <div class="tfa-card-header">
+            <div class="tfa-card-title">♻ Account Recovery</div>
+          </div>
+
+          <div id="recovery-step-1">
+            <p style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:var(--space-3);">
+              Lost your authenticator and backup codes? Start account recovery here.
+            </p>
+            <input type="email" class="input" id="recovery-email" placeholder="Enter your email" style="margin-bottom:var(--space-2);">
+            <button class="btn btn-ghost btn-sm" onclick="startRecoveryFlow()">Start Recovery</button>
+          </div>
+
+          <div id="recovery-step-2" style="display:none;">
+            <p style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:var(--space-2);">
+              Enter your recovery key and set a new password:
+            </p>
+            <input type="text" class="input" id="recovery-key-input" placeholder="Recovery Key (XXXX-XXXX-...)" style="margin-bottom:var(--space-2);font-family:var(--font-mono);">
+            <input type="password" class="input" id="recovery-new-password" placeholder="New Password" style="margin-bottom:var(--space-2);">
+            <button class="btn btn-primary btn-sm" onclick="completeRecovery()">Reset Account</button>
+          </div>
+
+          <div id="recovery-flow-status" style="font-size:var(--text-xs);color:var(--text-muted);margin-top:8px;"></div>
+        </div>
+      </div>
+
+      <!-- ═══ SECTION E — Audit Log ═══ -->
+      <div class="tfa-card" style="margin-bottom:var(--space-6);">
+        <div class="tfa-card-header">
+          <div class="tfa-card-title">📋 Security Audit Log</div>
+          <button class="btn btn-ghost btn-sm" onclick="loadAuditLog(0)">↻ Refresh</button>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Status</th>
+                <th>IP Address</th>
+                <th>Device</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody id="audit-table-body">
+              <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="audit-pagination" id="audit-pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Load all TS modules (compiled or inline) -->
+  <script src="js/session.js"></script>
+  <script src="js/2fa-manager.js"></script>
+</body>
+</html>

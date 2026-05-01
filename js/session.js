@@ -31,12 +31,7 @@ const FortressSession = (() => {
     const raw = sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     try {
-      const session = JSON.parse(raw);
-      if (_userEmail && _userEmail === session.email) {
-        return session;
-      }
-      // Session exists but master key was lost (page refresh)
-      return { ...session, needsReauth: true };
+      return JSON.parse(raw);
     } catch {
       return null;
     }
@@ -46,7 +41,7 @@ const FortressSession = (() => {
    * Check if user is logged in with master key available.
    */
   function isAuthenticated() {
-    return !!_masterPassword && !!getSession();
+    return _masterPassword !== null && getSession() !== null;
   }
 
   /**
@@ -58,10 +53,14 @@ const FortressSession = (() => {
 
   /**
    * Get logged-in user email.
+   * DEV MODE: Returns fallback email when session lock is disabled.
    */
   function getUserEmail() {
     const session = getSession();
-    return session ? session.email : _userEmail;
+    const email = session ? session.email : _userEmail;
+    // DEV FALLBACK — remove this line to restore production behavior
+    if (!email) return 'dev@fortress.local';
+    return email;
   }
 
   /**
